@@ -88,6 +88,8 @@ interface ChatStageProps {
 /**
  * 同一个人连发的一组气泡统一到组内最宽一条的宽度。
  * 只写 DOM 内联宽度、不触发 React 重渲染；先清空再批量测量，避免读写交替抖动。
+ * 测量用 offsetWidth 而不是 getBoundingClientRect：入场动画带 scale 变换，
+ * 后者会把宽度量成缩放后的值。
  */
 function equalizeBubbleRuns(container: HTMLElement | null) {
   if (!container) return;
@@ -98,7 +100,7 @@ function equalizeBubbleRuns(container: HTMLElement | null) {
   for (const el of stacks) el.style.width = "";
   const natural = new Map<HTMLElement, number>();
   for (const el of stacks) {
-    natural.set(el, el.getBoundingClientRect().width);
+    natural.set(el, el.offsetWidth);
   }
   const groups = new Map<string, HTMLElement[]>();
   for (const el of stacks) {
@@ -747,13 +749,7 @@ export default function ChatStage({
 
               {/* Live Streaming Turn with Animated Thinking Mascot */}
               {streaming && !(activeGroup && groupTypingMember) && (
-                <div
-                  className={`flex flex-col items-start animate-msg-ai ${
-                    messages[messages.length - 1]?.role === "assistant"
-                      ? "-mt-1.5"
-                      : ""
-                  }`}
-                >
+                <div className="flex flex-col items-start animate-msg-ai">
                   <ThoughtSearchTrace
                     thought={streaming.thought}
                     thoughtDurationMs={streaming.thoughtDurationMs}
@@ -769,15 +765,15 @@ export default function ChatStage({
                     seedKey={`live-${messages.length}`}
                   />
                   {streaming.reply ? (
-                    <div className="flex flex-col items-start gap-[3px] w-full">
+                    <div className="flex flex-col items-start gap-4 w-full">
                       {(streaming.bursts && streaming.bursts.length > 0
                         ? streaming.bursts
                         : [streaming.reply]
                       ).map((bText, bIdx, arr) => (
                         <div
                           key={bIdx}
-                          className={`max-w-[85%] sm:max-w-[580px] rounded-[20px] ${
-                            bIdx === 0 ? "rounded-tl-[6px] animate-msg-ai" : "animate-fade-in"
+                          className={`max-w-[85%] sm:max-w-[580px] rounded-[20px] rounded-tl-[6px] ${
+                            bIdx === 0 ? "animate-msg-ai" : "animate-fade-in"
                           } bg-[var(--bg-bubble-ai)] border border-[var(--border-hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.035),0_2px_8px_rgba(0,0,0,0.2)] px-4 py-2.5`}
                         >
                           <GrokMessageBody
@@ -787,7 +783,7 @@ export default function ChatStage({
                         </div>
                       ))}
                       {streaming.statusText && (
-                        <div className="mt-1.5 inline-flex items-center gap-2.5 px-3.5 py-2 rounded-[18px] rounded-tl-[6px] bg-[var(--bg-bubble-ai)] border border-[var(--border-hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.035)] animate-fade-in">
+                        <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-[18px] rounded-tl-[6px] bg-[var(--bg-bubble-ai)] border border-[var(--border-hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.035)] animate-fade-in">
                           <BlobMascot
                             shape={mascotCfg.shape}
                             color={mascotCfg.color}
