@@ -85,8 +85,11 @@ interface ChatStageProps {
   backgroundTypingName?: string | null;
 }
 
+/** 组内统一宽度的封顶：超过这个宽度的长消息保持自身宽度，不再把整组拉宽 */
+const BUBBLE_RUN_MAX_WIDTH = 420;
+
 /**
- * 同一个人连发的一组气泡统一到组内最宽一条的宽度。
+ * 同一个人连发的一组气泡统一到组内最宽一条的宽度（最多到封顶宽度）。
  * 只写 DOM 内联宽度、不触发 React 重渲染；先清空再批量测量，避免读写交替抖动。
  */
 function equalizeBubbleRuns(container: HTMLElement | null) {
@@ -113,8 +116,11 @@ function equalizeBubbleRuns(container: HTMLElement | null) {
     let max = 0;
     for (const el of group) max = Math.max(max, natural.get(el) || 0);
     if (!(max > 0)) continue;
-    max = Math.ceil(max * 100) / 100;
-    for (const el of group) el.style.width = `${max}px`;
+    const target = Math.min(Math.ceil(max * 100) / 100, BUBBLE_RUN_MAX_WIDTH);
+    for (const el of group) {
+      if ((natural.get(el) || 0) > target) continue;
+      el.style.width = `${target}px`;
+    }
   }
 }
 
