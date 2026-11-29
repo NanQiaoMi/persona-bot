@@ -15,7 +15,7 @@ import BlobMascot, { getMascotConfigForPersona } from "./BlobMascot";
 import { bubbleTintStyle } from "./bubble-style";
 import GrokComposer from "./GrokComposer";
 import { GroupTypingRow } from "./GroupMessageRow";
-import SaveSceneAssetButton from "./SaveSceneAssetButton";
+import MediaLightbox from "./MediaLightbox";
 import ThoughtSearchTrace from "./ThoughtSearchTrace";
 import ChatMessageList, { type LightboxMedia } from "./ChatMessageList";
 import { GrokMessageBody } from "./chat-message-body";
@@ -241,17 +241,6 @@ export default function ChatStage({
     raf = requestAnimationFrame(follow);
     return () => cancelAnimationFrame(raf);
   }, [isStreamingReply]);
-
-  useEffect(() => {
-    if (!lightboxMedia) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setLightboxMedia(null);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [lightboxMedia]);
 
   const handleShare = async () => {
     if (!persona) return;
@@ -785,77 +774,19 @@ export default function ChatStage({
         </div>
       </div>
 
-      {/* Image / Sticker Lightbox Preview */}
+      {/* 沉浸式图片查看器：缩放 / 拖拽 / 保存，文字默认隐藏 */}
       {lightboxMedia && (
-        <div
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/75 backdrop-blur-md p-6 animate-fade-in"
-          onClick={() => setLightboxMedia(null)}
-        >
-          <div
-            className="relative max-w-2xl w-full flex flex-col items-center gap-3 animate-popover-in"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={lightboxMedia.url}
-              alt={lightboxMedia.caption}
-              className="max-h-[75vh] max-w-full rounded-2xl shadow-2xl object-contain bg-white/5"
-            />
-            <div className="flex flex-wrap items-center justify-center gap-2 px-4 py-2 rounded-2xl bg-black/60 text-white text-xs">
-              <span className="max-w-xs truncate">{lightboxMedia.caption}</span>
-              {lightboxMedia.kind === "photo" && onRefineReferencePortrait && (
-                <button
-                  type="button"
-                  disabled={isRefiningReference}
-                  onClick={() => void onRefineReferencePortrait(lightboxMedia.url)}
-                  className="px-2.5 py-1 rounded-full font-medium transition-colors cursor-pointer bg-[#18a999] hover:bg-[#159385] text-white disabled:opacity-60"
-                >
-                  {isRefiningReference
-                    ? "✨ 正在提炼标准参考图…"
-                    : "✨ 提炼为标准参考图"}
-                </button>
-              )}
-              {lightboxMedia.kind === "photo" && onSetReferencePhoto && (
-                <button
-                  type="button"
-                  onClick={() => void onSetReferencePhoto(lightboxMedia.url)}
-                  className={`px-2.5 py-1 rounded-full font-medium transition-colors cursor-pointer ${
-                    persona.profile.referenceImageUrl === lightboxMedia.url
-                      ? "bg-[#18a999] text-white"
-                      : "bg-white/15 hover:bg-white/25 text-white"
-                  }`}
-                >
-                  {persona.profile.referenceImageUrl === lightboxMedia.url
-                    ? "✓ 已设为人物参考图"
-                    : "⭐ 设为参考图"}
-                </button>
-              )}
-              {lightboxMedia.kind === "photo" && (
-                <SaveSceneAssetButton
-                  key={lightboxMedia.url}
-                  slug={persona.slug}
-                  imageUrl={lightboxMedia.url}
-                  defaultName={lightboxMedia.caption.slice(0, 14) || "固定场景"}
-                  defaultDescription={lightboxMedia.caption}
-                />
-              )}
-              <a
-                href={lightboxMedia.url}
-                download
-                className="px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 font-medium"
-              >
-                下载原图
-              </a>
-              <button
-                type="button"
-                onClick={() => setLightboxMedia(null)}
-                className="px-2 py-1 rounded-full bg-white/15 hover:bg-white/25 cursor-pointer"
-              >
-                关闭
-              </button>
-            </div>
-          </div>
-        </div>
+        <MediaLightbox
+          key={lightboxMedia.url}
+          media={lightboxMedia}
+          personaSlug={persona.slug}
+          personaName={persona.name}
+          referenceImageUrl={persona.profile.referenceImageUrl}
+          isRefiningReference={isRefiningReference}
+          onClose={() => setLightboxMedia(null)}
+          onRefineReferencePortrait={onRefineReferencePortrait}
+          onSetReferencePhoto={onSetReferencePhoto}
+        />
       )}
 
       {/* Scroll-to-Bottom Floating Pill */}
