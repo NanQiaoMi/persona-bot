@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { generateMomentsCover } from '@/lib/persona/moments-cover';
 import {
   addUserMomentCommentAndReply,
   ensureInitialMoments,
@@ -40,6 +41,8 @@ export async function GET(
       success: true,
       posts,
       autoPublishing: isAutoMomentInFlight(decodedSlug),
+      coverUrl: persona.profile.momentsCoverUrl || null,
+      coverPrompt: persona.profile.momentsCoverPrompt || null,
     });
   } catch (error) {
     console.error('Get moments error:', error);
@@ -58,7 +61,7 @@ export async function POST(
     const { slug } = await context.params;
     const decodedSlug = decodeURIComponent(slug);
     const body = await request.json();
-    const { action, postId, content, topic, hint } = body || {};
+    const { action, postId, content, topic, hint, force } = body || {};
 
     if (action === 'generate') {
       const validTopic: MomentTopic | undefined =
@@ -83,6 +86,22 @@ export async function POST(
         post: res.post,
         posts: res.posts,
       });
+    }
+
+    if (action === 'generate_cover') {
+      try {
+        const res = await generateMomentsCover(decodedSlug, { force: Boolean(force) });
+        return NextResponse.json({
+          success: true,
+          coverUrl: res.coverUrl,
+          coverPrompt: res.prompt,
+          generated: res.generated,
+          persona: res.persona,
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : '封面生成失败';
+        return NextResponse.json({ success: false, error: message });
+      }
     }
 
     if (action === 'toggle_like') {

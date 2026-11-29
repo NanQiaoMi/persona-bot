@@ -24,6 +24,12 @@ export interface PersonaProfile {
   allowProactive?: boolean;
   referenceImageUrl?: string;
   bio?: string;
+  /** 朋友圈封面图（生成或手动保存后的本地媒体 URL） */
+  momentsCoverUrl?: string;
+  /** 封面生成时使用的画面描述，便于回溯与「换一张」对比 */
+  momentsCoverPrompt?: string;
+  /** 封面生成时间（ISO） */
+  momentsCoverAt?: string;
 }
 
 export interface SulkingState {

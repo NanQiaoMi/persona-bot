@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import type { PageArtifactCardData, SearchResultItem } from "@/lib/storage/types";
 
@@ -38,6 +38,16 @@ function SearchGlyph() {
     <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
       <circle cx="11" cy="11" r="6.5" />
       <path d="M16 16l4.5 4.5" />
+    </svg>
+  );
+}
+
+function DocGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M7 3.5h6.5L18 8v12a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20V4a.5.5 0 0 1 .5-.5Z" />
+      <path d="M13.5 3.5V8H18" />
+      <path d="M10 12h4.5M10 15.5h4.5" />
     </svg>
   );
 }
@@ -218,43 +228,306 @@ function SearchSummaryReader({ card }: { card: PageArtifactCardData }) {
   );
 }
 
-/** 旧版卡片（历史消息里存的）：只显示标题、简介和全文，不再显示亲密度 / 心情 / 引擎等无关指标 */
-function LegacyCard({ card, onOpen }: { card: PageArtifactCardData; onOpen: () => void }) {
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={onOpen}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") onOpen();
-      }}
-      className="group/card mt-3 w-full max-w-[600px] rounded-[20px] bg-[var(--bg-composer)] border border-[var(--border-subtle)] overflow-hidden cursor-pointer hover:border-[var(--border-strong)] transition-colors"
-    >
-      <div className="px-5 py-4 space-y-1">
-        <h4 className="text-[15px] font-semibold text-[var(--text-primary)]">{legacyTitle(card.title)}</h4>
-        <p className="text-[12.5px] leading-relaxed text-[var(--text-secondary)] line-clamp-2">
-          {card.subtitle.replace(/（由 .+? 结合实时信息与人设视角整理.*?）/, "")}
-        </p>
-      </div>
-      <div className="px-5 py-2.5 border-t border-[var(--border-subtle)] text-right text-[11.5px] font-medium text-[var(--text-muted)] group-hover/card:text-[#18a999]">
-        查看全部 →
-      </div>
-    </div>
-  );
+/* ---------- 旧版「实时情报」卡片：把历史 Markdown 全文整理成可读版式 ---------- */
+
+type LegacyBlock =
+  | { type: "text"; text: string }
+  | { type: "subhead"; text: string }
+  | { type: "section"; num: string; text: string }
+  | { type: "take"; text: string }
+  | { type: "keywords"; text: string }
+  | { type: "bullet"; text: string }
+  | { type: "link"; url: string };
+
+interface LegacyDoc {
+  blocks: LegacyBlock[];
+  lead: string;
+  date: string;
+  itemCount: number;
+  sourceCount: number;
+  author: string;
+}
+
+const LEGACY_SECTION_RE = /^(\d{1,2})\s*[｜|]\s*(.+)$/;
+const LEGACY_ZH_SUBHEAD_RE = /^[（(]?[一二三四五六七八九十]{1,3}[)）、.．]\s*(.+)$/;
+const LEGACY_NUM_SUBHEAD_RE = /^(\d{1,2})\s*[.．、]\s*(.+)$/;
+const LEGACY_SKIP_LABELS = new Set(["核心整理内容", "今日重点", "实时情报清单"]);
+
+function cleanLegacyLine(line: string): string {
+  return line
+    .replace(/^#{1,6}\s*/, "")
+    .replace(/^>\s*/, "")
+    .replace(/\*\*/g, "")
+    .replace(/`/g, "")
+    .replace(/（由[^）]*）/g, "")
+    .trim();
 }
 
 function legacyTitle(title: string): string {
   return title.replace(/\s*·\s*实时情报清单$/, "");
 }
 
-function LegacyReader({ card }: { card: PageArtifactCardData }) {
-  const text = (card.fullContent || card.subtitle)
-    .replace(/^#{1,6}\s*/gm, "")
-    .replace(/\*\*/g, "")
-    .replace(/^>\s*/gm, "");
+function legacyDate(card: PageArtifactCardData): string {
+  if (card.generatedAt) return formatTime(card.generatedAt);
+  const detail = card.metrics?.find((m) => /更新于/.test(m.detail))?.detail || "";
+  const fromMetric = detail.match(/更新于\s*([0-9]{1,2}\/[0-9]{1,2}(?:\s+[0-9]{1,2}:[0-9]{2})?)/);
+  if (fromMetric) return fromMetric[1];
+  const raw = card.fullContent || card.subtitle || "";
+  const fromText = raw.match(/20\d{2}\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
+  return fromText ? `${fromText[1]}/${fromText[2]}` : "";
+}
+
+/** 把旧卡的 Markdown 全文拆成小标题 / 编号条目 / 锐评 / 关键词 / 列表，并去掉流式重复与元信息 */
+export function parseLegacyDoc(card: PageArtifactCardData): LegacyDoc {
+  const raw = card.fullContent || card.subtitle || "";
+  const authorText = `${card.fullContent || ""}\n${card.subtitle || ""}`;
+  const author = authorText.match(/由\s*([^\s（），。]{1,12})\s*结合实时信息/)?.[1] || "";
+  const sourceCount = Number(card.metrics?.find((m) => m.label === "实时来源")?.value) || 0;
+  const titleVariants = new Set([card.title, legacyTitle(card.title)].filter(Boolean));
+  const seen = new Set<string>();
+  const blocks: LegacyBlock[] = [];
+  let itemCount = 0;
+
+  const push = (block: LegacyBlock) => {
+    // 流式快照会留下「上一段是下一段的截断前缀」的残句，保留完整的那一段
+    if (block.type === "text") {
+      const last = blocks[blocks.length - 1];
+      if (last?.type === "text" && last.text.length >= 8) {
+        if (block.text.startsWith(last.text)) {
+          blocks[blocks.length - 1] = block;
+          seen.add(`text:${block.text}`);
+          return;
+        }
+        if (last.text.startsWith(block.text)) return;
+      }
+    }
+    const key =
+      block.type === "section"
+        ? `section:${block.num}:${block.text}`
+        : block.type === "link"
+          ? `link:${block.url}`
+          : `${block.type}:${block.text}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    blocks.push(block);
+  };
+
+  raw.split(/\r?\n/).forEach((rawLine) => {
+    const line = cleanLegacyLine(rawLine);
+    if (!line) return;
+    if (titleVariants.has(line)) return;
+    if (/^生成角色[：:]/.test(line)) return;
+    if (/^[-—–_]{3,}$/.test(line)) return;
+    if (/^\d{1,2}$/.test(line)) return;
+    if (/^\d{1,2}\s*月\s*\d{1,2}\s*日\s*·/.test(line)) return;
+    if (LEGACY_SKIP_LABELS.has(line)) return;
+
+    if (/^关键词[：:]/.test(line)) {
+      push({ type: "keywords", text: line.replace(/^关键词[：:]\s*/, "") });
+      return;
+    }
+    if (/^我的锐评[：:]/.test(line)) {
+      push({ type: "take", text: line.replace(/^我的锐评[：:]\s*/, "") });
+      return;
+    }
+    const link = line.match(/^链接[：:]\s*(https?:\/\/\S+)/) || line.match(/^(https?:\/\/\S+)$/);
+    if (link) {
+      push({ type: "link", url: link[1] });
+      return;
+    }
+    const section = line.match(LEGACY_SECTION_RE);
+    if (section) {
+      itemCount += 1;
+      push({ type: "section", num: section[1], text: section[2].trim() });
+      return;
+    }
+    if (/^[-•·]\s+/.test(line)) {
+      push({ type: "bullet", text: line.replace(/^[-•·]\s+/, "") });
+      return;
+    }
+    const zhSubhead = line.match(LEGACY_ZH_SUBHEAD_RE);
+    if (zhSubhead) {
+      push({ type: "subhead", text: zhSubhead[1].trim() });
+      return;
+    }
+    const numSubhead = line.match(LEGACY_NUM_SUBHEAD_RE);
+    if (numSubhead) {
+      push({ type: "subhead", text: numSubhead[2].trim() });
+      return;
+    }
+    push({ type: "text", text: line });
+  });
+
+  const texts = blocks.filter((b): b is Extract<LegacyBlock, { type: "text" }> => b.type === "text");
+  let lead = texts[0]?.text || "";
+  if (texts[1] && lead.length < 80) lead = `${lead} ${texts[1].text}`;
+  if (!lead) lead = blocks.find((b) => b.type === "section")?.text || "";
+  if (!lead) {
+    lead = raw
+      .split(/\r?\n/)
+      .map(cleanLegacyLine)
+      .filter((l) => l && !titleVariants.has(l))
+      .join(" ");
+  }
+
+  return { blocks, lead, date: legacyDate(card), itemCount, sourceCount, author };
+}
+
+function legacyMetaLine(doc: LegacyDoc): string {
+  return [
+    doc.date,
+    doc.itemCount > 0 ? `${doc.itemCount} 条情报` : "",
+    doc.sourceCount > 0 ? `${doc.sourceCount} 个来源` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** 旧版卡片（历史消息里存的）：标题 + 干净导语 + 情报条数 / 来源，展开后按条目阅读 */
+function LegacyCard({ card, onOpen }: { card: PageArtifactCardData; onOpen: () => void }) {
+  const doc = useMemo(() => parseLegacyDoc(card), [card]);
+  const meta = [doc.date, doc.itemCount > 0 ? `${doc.itemCount} 条情报` : ""].filter(Boolean).join(" · ");
+
   return (
-    <div className="p-6 overflow-y-auto">
-      <div className="whitespace-pre-wrap leading-relaxed text-[13.5px] text-[var(--text-primary)]">{text}</div>
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
+      className="group/card mt-3 w-full max-w-[600px] rounded-[20px] bg-[var(--bg-composer)] border border-[var(--border-subtle)] overflow-hidden cursor-pointer text-left hover:border-[var(--border-strong)] hover:shadow-[0_12px_32px_-22px_rgba(0,0,0,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#18a999]/35 transition-[border-color,box-shadow]"
+    >
+      <div className="px-5 pt-4 pb-3 space-y-2.5">
+        <div className="flex items-center justify-between gap-3 text-[11px] text-[var(--text-muted)]">
+          <span className="inline-flex items-center gap-1.5 font-medium text-[#18a999]">
+            <DocGlyph />
+            实时情报
+          </span>
+          {meta && <span className="tabular-nums">{meta}</span>}
+        </div>
+
+        <div className="space-y-1">
+          <h4 className="text-[15px] font-semibold leading-snug text-[var(--text-primary)]">
+            {legacyTitle(card.title)}
+          </h4>
+          {doc.lead && (
+            <p className="text-[12.5px] leading-relaxed text-[var(--text-secondary)] line-clamp-2">{doc.lead}</p>
+          )}
+        </div>
+      </div>
+
+      <div className="px-5 py-2.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3">
+        <span className="min-w-0 truncate text-[10.5px] text-[var(--text-muted)]">
+          {doc.author ? `${doc.author} 整理` : "实时情报清单"}
+          {doc.sourceCount > 0 ? ` · ${doc.sourceCount} 个来源` : ""}
+        </span>
+        <span className="shrink-0 text-[11.5px] font-medium text-[var(--text-muted)] group-hover/card:text-[#18a999] transition-colors">
+          查看全部 →
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function LegacyReader({ card }: { card: PageArtifactCardData }) {
+  const doc = useMemo(() => parseLegacyDoc(card), [card]);
+  const meta = legacyMetaLine(doc);
+
+  return (
+    <div className="px-6 py-5 overflow-y-auto">
+      {meta && (
+        <div className="mb-4 inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+          <DocGlyph />
+          <span className="tabular-nums">{meta}</span>
+        </div>
+      )}
+      <div className="space-y-2.5">
+        {doc.blocks.map((b, i) => {
+          if (b.type === "section") {
+            return (
+              <div key={i} className="flex gap-3 pt-2.5 first:pt-0">
+                <span className="mt-0.5 shrink-0 inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-md bg-[#18a999]/12 text-[#18a999] text-[10.5px] font-semibold tabular-nums">
+                  {b.num}
+                </span>
+                <h4 className="text-[13.5px] font-semibold leading-relaxed text-[var(--text-primary)]">{b.text}</h4>
+              </div>
+            );
+          }
+          if (b.type === "subhead") {
+            return (
+              <h4 key={i} className="pt-2 text-[12.5px] font-semibold text-[var(--text-primary)]">
+                {b.text}
+              </h4>
+            );
+          }
+          if (b.type === "take") {
+            return (
+              <div
+                key={i}
+                className="flex gap-2.5 rounded-xl border-l-2 border-[#18a999]/55 bg-[#18a999]/[0.06] px-3.5 py-2.5"
+              >
+                <span className="shrink-0 pt-0.5 text-[10.5px] font-semibold text-[#18a999]">锐评</span>
+                <p className="text-[13px] leading-relaxed text-[var(--text-primary)]">{b.text}</p>
+              </div>
+            );
+          }
+          if (b.type === "link") {
+            let host = "";
+            try {
+              host = new URL(b.url).hostname.replace(/^www\./, "");
+            } catch {
+              host = "";
+            }
+            return (
+              <a
+                key={i}
+                href={b.url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex w-fit items-center gap-1 rounded-md bg-[#18a999]/8 px-2 py-1 text-[11px] font-medium text-[#18a999] hover:bg-[#18a999]/15 transition-colors"
+              >
+                查看原文{host ? ` · ${host}` : ""} ↗
+              </a>
+            );
+          }
+          if (b.type === "keywords") {
+            const chips = b.text
+              .split(/[、,，/]/)
+              .map((k) => k.trim())
+              .filter(Boolean);
+            return (
+              <div key={i} className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10.5px] text-[var(--text-muted)]">关键词</span>
+                {chips.map((k) => (
+                  <span
+                    key={k}
+                    className="px-1.5 py-0.5 rounded-md bg-[var(--bg-secondary)] text-[10.5px] text-[var(--text-secondary)]"
+                  >
+                    {k}
+                  </span>
+                ))}
+              </div>
+            );
+          }
+          if (b.type === "bullet") {
+            return (
+              <div key={i} className="flex gap-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+                <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-[var(--text-muted)]" />
+                <span>{b.text}</span>
+              </div>
+            );
+          }
+          return (
+            <p key={i} className="text-[13px] leading-[1.8] text-[var(--text-secondary)]">
+              {b.text}
+            </p>
+          );
+        })}
+      </div>
     </div>
   );
 }
