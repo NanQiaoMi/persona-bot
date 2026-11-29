@@ -21,7 +21,6 @@ import ThoughtSearchTrace from "./ThoughtSearchTrace";
 import MediaPendingCard from "./MediaPendingCard";
 import LineIcon from "./LineIcon";
 import { GrokMessageBody, formatSmartImTimestamp } from "./chat-message-body";
-import { bubbleTintStyle } from "./bubble-style";
 
 export interface LightboxMedia {
   url: string;
@@ -473,12 +472,11 @@ function ChatMessageList({
                           {visibleBursts.map((burstText, bIdx) => (
                             <div
                               key={bIdx}
-                              style={bubbleTintStyle(msg.fromBot?.color || mascotCfg.color)}
                               className={`max-w-full rounded-[20px] ${
                                 bIdx === 0 && !isContinuation
                                   ? "rounded-tl-[6px] animate-msg-spring"
                                   : "animate-fade-in"
-                              } bubble-ai-surface border border-[var(--border-hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.035),0_2px_8px_rgba(0,0,0,0.2)] px-4 py-2.5`}
+                              } bg-[var(--bg-bubble-ai)] border border-[var(--border-hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.035),0_2px_8px_rgba(0,0,0,0.2)] px-4 py-2.5`}
                             >
                               <GrokMessageBody content={burstText} />
                             </div>
