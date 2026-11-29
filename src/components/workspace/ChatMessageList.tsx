@@ -135,6 +135,33 @@ function ChatMessageList({
     };
   }, [activeGroup, personas]);
 
+  // 同一个人连续发出的消息归为一组（遇到时间分割线或换人就断开），
+  // 组内气泡在 ChatStage 里统一到最宽一条的宽度
+  const bubbleRunKeys = useMemo(() => {
+    const keys: string[] = [];
+    let runKey: string | null = null;
+    for (let idx = 0; idx < messages.length; idx++) {
+      const msg = messages[idx];
+      const prev = idx > 0 ? messages[idx - 1] : null;
+      const prevTs = prev?.timestamp ? new Date(prev.timestamp).getTime() : 0;
+      const currTs = msg.timestamp ? new Date(msg.timestamp).getTime() : 0;
+      const timeBreak =
+        idx === 0 || (prevTs > 0 && currTs > 0 && currTs - prevTs > 5 * 60 * 1000);
+      const speaker = msg.fromBot?.slug || "";
+      const continuation =
+        !timeBreak &&
+        prev?.role === "assistant" &&
+        (prev.fromBot?.slug || "") === speaker;
+      if (continuation && runKey) {
+        keys.push(runKey);
+      } else {
+        runKey = msg.id || `run-${idx}`;
+        keys.push(runKey);
+      }
+    }
+    return keys;
+  }, [messages]);
+
   return (
     <>
               {messages.map((msg, idx) => {
@@ -194,7 +221,7 @@ function ChatMessageList({
                     <Fragment key={msg.id || `${msg.timestamp}-${idx}`}>
                       {timeDividerNode}
                       {newDividerNode}
-                      <div className={`animate-msg-ai w-full ${groupContinuation ? "-mt-2.5" : ""}`}>
+                      <div className={`animate-msg-ai w-full ${groupContinuation ? "-mt-1.5" : ""}`}>
                         <GroupMessageRow
                           msg={msg}
                           showHeader={!groupContinuation}
@@ -229,7 +256,7 @@ function ChatMessageList({
                       {newDividerNode}
                       <div
                         className={`group/msg flex flex-col items-end animate-msg-user ${
-                          isUserContinuation ? "-mt-2.5" : ""
+                          isUserContinuation ? "-mt-1.5" : ""
                         }`}
                       >
                         {msg.imageUrl && (
@@ -312,7 +339,7 @@ function ChatMessageList({
                     {timeDividerNode}
                     <div
                       className={`group/msg flex flex-col items-start animate-msg-ai w-full ${
-                        isContinuation ? "-mt-2.5" : ""
+                        isContinuation ? "-mt-1.5" : ""
                       }`}
                     >
                     {/* Inter-Bot "N 条消息往来：" Compact Overlapping Chip Bar */}
@@ -468,7 +495,10 @@ function ChatMessageList({
                           setCorrectionState("idle");
                         }}
                       >
-                        <div className="max-w-[85%] sm:max-w-[580px] flex flex-col items-start gap-[3px] min-w-0">
+                        <div
+                          data-bubble-run={bubbleRunKeys[idx]}
+                          className="max-w-[85%] sm:max-w-[580px] flex flex-col items-stretch gap-[3px] min-w-0"
+                        >
                           {visibleBursts.map((burstText, bIdx) => (
                             <div
                               key={bIdx}

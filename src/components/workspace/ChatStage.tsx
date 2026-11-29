@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import LineIcon from "./LineIcon";
 import {
   ConversationMessage,
@@ -85,6 +85,39 @@ interface ChatStageProps {
   backgroundTypingName?: string | null;
 }
 
+/**
+ * 同一个人连发的一组气泡统一到组内最宽一条的宽度。
+ * 只写 DOM 内联宽度、不触发 React 重渲染；先清空再批量测量，避免读写交替抖动。
+ */
+function equalizeBubbleRuns(container: HTMLElement | null) {
+  if (!container) return;
+  const stacks = Array.from(
+    container.querySelectorAll<HTMLElement>("[data-bubble-run]")
+  );
+  if (stacks.length === 0) return;
+  for (const el of stacks) el.style.width = "";
+  const natural = new Map<HTMLElement, number>();
+  for (const el of stacks) {
+    natural.set(el, el.getBoundingClientRect().width);
+  }
+  const groups = new Map<string, HTMLElement[]>();
+  for (const el of stacks) {
+    const key = el.dataset.bubbleRun;
+    if (!key) continue;
+    const group = groups.get(key);
+    if (group) group.push(el);
+    else groups.set(key, [el]);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    let max = 0;
+    for (const el of group) max = Math.max(max, natural.get(el) || 0);
+    if (!(max > 0)) continue;
+    max = Math.ceil(max * 100) / 100;
+    for (const el of group) el.style.width = `${max}px`;
+  }
+}
+
 export default function ChatStage({
   persona,
   personas = [],
@@ -124,6 +157,7 @@ export default function ChatStage({
   onRefineReferencePortrait,
 }: ChatStageProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const chatListRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
   const dragCounterRef = useRef(0);
   const confirmClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -148,6 +182,37 @@ export default function ChatStage({
       if (confirmClearTimerRef.current) {
         clearTimeout(confirmClearTimerRef.current);
       }
+    };
+  }, []);
+
+  // 组内气泡等宽：消息或会话变化时重算（布局阶段执行，避免闪现参差宽度）
+  useLayoutEffect(() => {
+    equalizeBubbleRuns(chatListRef.current);
+  }, [messages, activeGroup]);
+
+  // 侧栏/窗口变化导致聊天区宽度变化时重算；只看宽度，避免流式输出的高度变化引发空转
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let lastWidth = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === lastWidth) return;
+      lastWidth = el.clientWidth;
+      equalizeBubbleRuns(chatListRef.current);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // 字体加载完成后字宽可能变化，再对齐一次
+  useEffect(() => {
+    if (typeof document === "undefined" || !document.fonts) return;
+    let cancelled = false;
+    void document.fonts.ready.then(() => {
+      if (!cancelled) equalizeBubbleRuns(chatListRef.current);
+    });
+    return () => {
+      cancelled = true;
     };
   }, []);
 
@@ -638,7 +703,7 @@ export default function ChatStage({
             </div>
             )
           ) : (
-            <div className="space-y-4 pt-3">
+            <div ref={chatListRef} className="space-y-4 pt-3">
               <ChatMessageList
                 messages={messages}
                 persona={persona}
@@ -685,7 +750,7 @@ export default function ChatStage({
                 <div
                   className={`flex flex-col items-start animate-msg-ai ${
                     messages[messages.length - 1]?.role === "assistant"
-                      ? "-mt-2.5"
+                      ? "-mt-1.5"
                       : ""
                   }`}
                 >
