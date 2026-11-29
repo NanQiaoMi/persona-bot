@@ -1654,7 +1654,12 @@ export async function executeGrokChatTurn(
       );
     }
 
-    const step = Math.max(4, Math.ceil(targetSegment.length / 10));
+    // 正文按 16ms 一小步、每步 2~3 个字滑出来：总时长随长度在 0.4~1.1s 之间，
+    // 比整段分 10 大块蹦出来顺滑，又不会把真实等待拖得太长
+    const revealTotalMs = Math.max(420, Math.min(1100, targetSegment.length * 9));
+    const tickMs = 16;
+    const ticks = Math.max(1, Math.round(revealTotalMs / tickMs));
+    const step = Math.max(1, Math.ceil(targetSegment.length / ticks));
     for (let pos = step; pos < targetSegment.length + step; pos += step) {
       const partial = targetSegment.slice(0, pos);
       onEvent({
@@ -1665,7 +1670,7 @@ export async function executeGrokChatTurn(
         mediaCards: isLast ? parsed.mediaCards : [],
         isDemoMode,
       });
-      await sleepForSimulatedStream(24, req.shouldSkipDelays);
+      await sleepForSimulatedStream(tickMs, req.shouldSkipDelays);
     }
 
     onEvent({
