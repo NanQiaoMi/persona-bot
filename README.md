@@ -18,6 +18,35 @@
 - 🔐 **用户系统** - 邀请码注册、JWT 认证，支持零配置本地存储与 MongoDB 无缝切换
 - 🐳 **Docker 部署** - 一键构建与容器化部署
 
+## 界面预览
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/workbench-home.png" alt="三栏工作台首页" />
+      <br />
+      <sub><b>三栏沉浸式工作台</b> · 角色列表、无边框破冰入口与灵魂状态舱</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/chat-memory.png" alt="多轮对话与记忆侧边栏" />
+      <br />
+      <sub><b>拟人流式对话与 PAD 情绪面板</b> · 内心潜台词、三维情绪条与性格雷达图</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/persona-market.png" alt="角色引力场广场" />
+      <br />
+      <sub><b>角色引力场广场</b> · 标杆角色与专属蒸馏角色管理、一键导出 Markdown</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/settings-modal.png" alt="端口与模型网关配置" />
+      <br />
+      <sub><b>模型网关与端口设置</b> · 零配置本地离线演示与自定义网关切换</sub>
+    </td>
+  </tr>
+</table>
+
 ## 系统架构与数据流
 
 ```mermaid
