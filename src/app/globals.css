@@ -304,6 +304,16 @@ select:focus-visible {
   }
 }
 
+@keyframes caret-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.22;
+  }
+}
+
 @keyframes aura-pulse {
   0%,
   100% {
@@ -715,13 +725,13 @@ select:focus-visible {
 
 .grok-cursor {
   display: inline-block;
-  width: 5px;
-  height: 14px;
+  width: 2.5px;
+  height: 15px;
   margin-left: 3px;
-  vertical-align: middle;
-  border-radius: 2px;
+  vertical-align: -2px;
+  border-radius: 9999px;
   background: var(--accent-teal);
-  animation: pulse-dot 0.9s ease-in-out infinite;
+  animation: caret-breathe 1.05s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -217,13 +217,29 @@ export default function ChatStage({
     }
   }, [messages]);
 
-  // 流式输出时每帧都在变：直接跟到底，不反复重启平滑滚动动画
+  // 流式输出时内容每帧都在长：用缓动追底，避免每个字换行都把画面整体顶一下；
+  // 用户自己往上翻时立刻停手，回到底部再自动接管
+  const isStreamingReply = Boolean(streaming);
   useEffect(() => {
-    const el = scrollRef.current;
-    if (el && streaming && isNearBottomRef.current) {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [streaming]);
+    if (!isStreamingReply) return;
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let raf = 0;
+    const follow = () => {
+      const el = scrollRef.current;
+      if (el && isNearBottomRef.current) {
+        const target = el.scrollHeight - el.clientHeight;
+        const delta = target - el.scrollTop;
+        if (delta > 0.5) {
+          el.scrollTop = reduceMotion ? target : el.scrollTop + delta * 0.28;
+        }
+      }
+      raf = requestAnimationFrame(follow);
+    };
+    raf = requestAnimationFrame(follow);
+    return () => cancelAnimationFrame(raf);
+  }, [isStreamingReply]);
 
   useEffect(() => {
     if (!lightboxMedia) return;
