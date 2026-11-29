@@ -816,14 +816,28 @@ function LeftSidebar({
           type="button"
           onClick={() => setAccountMenuOpen((prev) => !prev)}
           aria-expanded={accountMenuOpen}
-          className={`w-9 h-9 rounded-full bg-[var(--surface-card,var(--bg-composer))] border shadow-[var(--pill-shadow)] flex items-center justify-center text-base hover:bg-[var(--surface-card-hover,var(--surface-card))] hover:border-[var(--border-strong)] active:scale-[0.95] transition-interactive focus-ring shrink-0 cursor-pointer ${
+          className={`w-9 h-9 rounded-full bg-[var(--surface-card,var(--bg-composer))] border shadow-[var(--pill-shadow)] flex items-center justify-center hover:bg-[var(--surface-card-hover,var(--surface-card))] hover:border-[var(--border-strong)] active:scale-[0.95] transition-interactive focus-ring shrink-0 cursor-pointer ${
             accountMenuOpen
               ? "border-[var(--border-strong)] bg-[var(--surface-active,var(--bg-composer))]"
               : "border-[var(--border-hairline,var(--border-subtle))]"
           }`}
           title="个人菜单（广场 / 蒸馏 / 设置 / 主题）"
         >
-          🐱
+          <svg
+            className="w-[18px] h-[18px] text-[var(--text-secondary)]"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="8" r="3.5" />
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M4.75 19.25c.95-3.35 3.95-5.25 7.25-5.25s6.3 1.9 7.25 5.25"
+            />
+          </svg>
         </button>
 
         <button
