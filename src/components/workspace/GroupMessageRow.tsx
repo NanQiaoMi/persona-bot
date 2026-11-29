@@ -7,6 +7,7 @@ import type { ConversationMessage, MediaCard } from "@/lib/storage/types";
 import BotCreatedCardView from "./BotCreatedCardView";
 import BlobMascot from "./BlobMascot";
 import type { MascotShapeId } from "./mascot-palette";
+import { bubbleTintStyle } from "./bubble-style";
 
 export interface MentionSegment {
   text: string;
@@ -76,7 +77,7 @@ interface GroupMessageRowProps {
 }
 
 const BUBBLE_CLASS =
-  "max-w-[82%] sm:max-w-[78%] rounded-[20px] rounded-tl-[6px] bg-[var(--bg-bubble-ai)] border border-[var(--border-hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.035),0_2px_8px_rgba(0,0,0,0.2)] px-4 py-2.5 break-words";
+  "max-w-[82%] sm:max-w-[78%] rounded-[20px] bubble-ai-surface border border-[var(--border-hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.035),0_2px_8px_rgba(0,0,0,0.2)] px-4 py-2.5 break-words";
 
 export function GroupMessageRow({
   msg,
@@ -163,7 +164,10 @@ export function GroupMessageRow({
         {/* 只发了表情包时没有文字，不画空气泡 */}
         {(text.trim() || msg.quote) && (
         <div className="flex items-end gap-1.5 w-full">
-          <div className={BUBBLE_CLASS}>
+          <div
+            className={`${BUBBLE_CLASS} ${showHeader ? "rounded-tl-[6px]" : ""}`}
+            style={bubbleTintStyle(bot?.color)}
+          >
             {msg.quote && (
               <div
                 className="mb-1.5 max-w-full truncate border-l-2 border-[var(--border-strong)] pl-2.5 text-[12px] text-[var(--text-muted)]"

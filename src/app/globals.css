@@ -734,6 +734,37 @@ select:focus-visible {
   animation: caret-breathe 1.05s ease-in-out infinite;
 }
 
+/* AI 气泡底色：掺一点角色主题色作为身份色，暗色下略重一点 */
+.bubble-ai-surface {
+  background-color: var(--bg-bubble-ai);
+  background-color: color-mix(
+    in oklab,
+    var(--bubble-tint, var(--bg-bubble-ai)) 4%,
+    var(--bg-bubble-ai)
+  );
+}
+
+[data-theme="dark"] .bubble-ai-surface {
+  background-color: color-mix(
+    in oklab,
+    var(--bubble-tint, var(--bg-bubble-ai)) 7%,
+    var(--bg-bubble-ai)
+  );
+}
+
+/* 流式输出的最后几个字：越靠近笔尖越淡，字像"浮"出来而不是贴上去 */
+.stream-tail-1 {
+  opacity: 0.74;
+}
+
+.stream-tail-2 {
+  opacity: 0.46;
+}
+
+.stream-tail-3 {
+  opacity: 0.22;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-blob-breathe,
   .animate-blob-work,

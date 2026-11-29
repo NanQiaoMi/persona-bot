@@ -12,6 +12,7 @@ import {
   SearchResultItem,
 } from "@/lib/storage/types";
 import BlobMascot, { getMascotConfigForPersona } from "./BlobMascot";
+import { bubbleTintStyle } from "./bubble-style";
 import GrokComposer from "./GrokComposer";
 import { GroupTypingRow } from "./GroupMessageRow";
 import SaveSceneAssetButton from "./SaveSceneAssetButton";
@@ -715,16 +716,17 @@ export default function ChatStage({
                     seedKey={`live-${messages.length}`}
                   />
                   {streaming.reply ? (
-                    <div className="flex flex-col items-start gap-1.5 w-full">
+                    <div className="flex flex-col items-start gap-[3px] w-full">
                       {(streaming.bursts && streaming.bursts.length > 0
                         ? streaming.bursts
                         : [streaming.reply]
                       ).map((bText, bIdx, arr) => (
                         <div
                           key={bIdx}
+                          style={bubbleTintStyle(mascotCfg.color)}
                           className={`max-w-[85%] sm:max-w-[580px] rounded-[20px] ${
-                            bIdx === 0 ? "rounded-tl-[6px]" : "rounded-tl-[10px]"
-                          } bg-[var(--bg-bubble-ai)] border border-[var(--border-hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.035),0_2px_8px_rgba(0,0,0,0.2)] px-4 py-2.5 animate-msg-ai`}
+                            bIdx === 0 ? "rounded-tl-[6px] animate-msg-ai" : "animate-fade-in"
+                          } bubble-ai-surface border border-[var(--border-hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.035),0_2px_8px_rgba(0,0,0,0.2)] px-4 py-2.5`}
                         >
                           <GrokMessageBody
                             content={bText}
@@ -733,7 +735,7 @@ export default function ChatStage({
                         </div>
                       ))}
                       {streaming.statusText && (
-                        <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-[18px] rounded-tl-[6px] bg-[var(--bg-bubble-ai)] border border-[var(--border-hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.035)] animate-fade-in">
+                        <div className="mt-1.5 inline-flex items-center gap-2.5 px-3.5 py-2 rounded-[18px] rounded-tl-[6px] bg-[var(--bg-bubble-ai)] border border-[var(--border-hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.035)] animate-fade-in">
                           <BlobMascot
                             shape={mascotCfg.shape}
                             color={mascotCfg.color}
