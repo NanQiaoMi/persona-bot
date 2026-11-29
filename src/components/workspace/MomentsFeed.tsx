@@ -1,7 +1,7 @@
 "use client";
 import { thumbUrl } from "@/lib/media/thumb-url";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MomentPost, PersonaRecord } from "@/lib/storage/types";
 import BlobMascot, { getMascotConfigForPersona } from "./BlobMascot";
@@ -48,8 +48,46 @@ export default function MomentsFeed({
   } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(0);
+  const [coverUrl, setCoverUrl] = useState<string | null>(
+    persona.profile.momentsCoverUrl || null
+  );
+  const [coverBusy, setCoverBusy] = useState(false);
 
   const mascotCfg = getMascotConfigForPersona(persona.slug, persona.profile);
+  // 组件在 RightInspector 里以 slug 为 key 挂载，切角色会整体重挂，这里只防同角色重复自动生成
+  const autoCoverTried = useRef(false);
+
+  const requestCover = useCallback(
+    async (force: boolean) => {
+      setCoverBusy(true);
+      try {
+        const res = await fetch(`/api/personas/${encodeURIComponent(persona.slug)}/moments`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "generate_cover", force }),
+        });
+        const data = await res.json();
+        if (data?.success && typeof data.coverUrl === "string") {
+          setCoverUrl(data.coverUrl);
+        } else if (force) {
+          setNotice(data?.error || "封面生成失败，请稍后再试");
+        }
+      } catch {
+        if (force) {
+          setNotice("网络异常，封面生成失败");
+        }
+      } finally {
+        setCoverBusy(false);
+      }
+    },
+    [persona.slug]
+  );
+
+  useEffect(() => {
+    if (loading || coverUrl || autoCoverTried.current) return;
+    autoCoverTried.current = true;
+    void requestCover(false);
+  }, [loading, coverUrl, requestCover]);
 
   useEffect(() => {
     let cancelled = false;
@@ -67,6 +105,9 @@ export default function MomentsFeed({
           setNowMs(Date.now());
           if (data?.success && Array.isArray(data.posts)) {
             setPosts(data.posts);
+            if (typeof data.coverUrl === "string" && data.coverUrl) {
+              setCoverUrl(data.coverUrl);
+            }
             const nextTopId = data.posts[0]?.id as string | undefined;
             onFeedLoaded?.(nextTopId);
 
@@ -202,23 +243,74 @@ export default function MomentsFeed({
       {/* WeChat Moments Cover Header */}
       <div className="relative rounded-2xl overflow-visible border border-[var(--border-hairline,var(--border-subtle))] bg-[var(--surface-card,var(--bg-composer))]">
         <div
-          className="relative h-28 rounded-t-2xl overflow-hidden flex flex-col justify-between p-3"
+          className="group/cover relative h-28 rounded-t-2xl overflow-hidden flex flex-col justify-between p-3"
           style={{
             background: `linear-gradient(135deg, ${mascotCfg.color}cc 0%, #1e293b 65%, #0f172a 100%)`,
           }}
         >
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_75%_20%,rgba(255,255,255,0.22),transparent_55%)] pointer-events-none" />
+          {coverUrl ? (
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={thumbUrl(coverUrl)}
+                alt={`${persona.name}的朋友圈封面`}
+                loading="eager"
+                decoding="async"
+                className="absolute inset-0 w-full h-full object-cover"
+                style={{ objectPosition: "62% center" }}
+              />
+              <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-black/5 to-black/45 pointer-events-none" />
+            </>
+          ) : (
+            <div className="absolute inset-0 bg-[radial-gradient(circle_at_75%_20%,rgba(255,255,255,0.22),transparent_55%)] pointer-events-none" />
+          )}
 
-          <div className="relative flex items-center justify-between z-10">
+          {coverBusy && (
+            <div className="absolute inset-0 bg-black/20 pointer-events-none">
+              <div className="absolute inset-0 animate-pulse bg-gradient-to-r from-transparent via-white/10 to-transparent" />
+            </div>
+          )}
+
+          <div className="relative flex items-center justify-between gap-2 z-10">
             <span className="px-2 py-0.5 rounded-full bg-black/30 backdrop-blur-sm text-[10px] text-white/90">
               朋友圈
             </span>
-            {autoPublishing && (
-              <span className="px-2 py-0.5 rounded-full bg-black/30 backdrop-blur-sm text-[10px] text-white/85 flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                <span>正在更新动态…</span>
-              </span>
-            )}
+            <div className="flex items-center gap-1.5 min-w-0">
+              {autoPublishing && (
+                <span className="px-2 py-0.5 rounded-full bg-black/30 backdrop-blur-sm text-[10px] text-white/85 flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span>正在更新动态…</span>
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => void requestCover(true)}
+                disabled={coverBusy}
+                title={
+                  coverBusy
+                    ? "正在生成封面…"
+                    : coverUrl
+                      ? "按 TA 的性格换一张封面"
+                      : "按 TA 的性格生成朋友圈封面"
+                }
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/30 backdrop-blur-sm text-[10px] text-white/90 hover:bg-black/45 disabled:opacity-60 disabled:cursor-wait transition-colors cursor-pointer shrink-0"
+              >
+                {coverBusy ? (
+                  <>
+                    <span className="w-2 h-2 rounded-full border border-white/70 border-t-transparent animate-spin" />
+                    生成中…
+                  </>
+                ) : (
+                  <>
+                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M20 11a8 8 0 1 0-2.3 6.3" />
+                      <path d="M20 4v7h-7" />
+                    </svg>
+                    {coverUrl ? "换一张" : "生成封面"}
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           <div className="relative flex items-end justify-end gap-2.5 z-10 translate-y-2">

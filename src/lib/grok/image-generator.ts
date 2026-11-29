@@ -208,6 +208,10 @@ export interface GenerateMediaParams {
   baseUrl: string;
   apiKey?: string;
   imageModel: string;
+  /** 输出尺寸，默认 1024x1024；朋友圈封面等横幅场景可传 1536x1024 */
+  size?: string;
+  /** 落盘文件名前缀，默认按 kind 区分 */
+  filePrefix?: string;
 }
 
 export interface GenerateMediaResult {
@@ -297,12 +301,13 @@ async function runImageEdit(params: {
   refImg: { buffer: Buffer; filename: string; mimeType: string };
   kind: 'photo' | 'sticker';
   filePrefix?: string;
+  size?: string;
 }): Promise<{ result?: GenerateMediaResult; status?: number; errText?: string }> {
   const form = new FormData();
   form.append('model', params.model);
   form.append('prompt', params.prompt);
   form.append('n', '1');
-  form.append('size', '1024x1024');
+  form.append('size', params.size || '1024x1024');
   form.append(
     'image',
     new Blob([new Uint8Array(params.refImg.buffer)], {
@@ -344,6 +349,7 @@ async function runTextToImage(params: {
   prompt: string;
   kind: 'photo' | 'sticker';
   filePrefix?: string;
+  size?: string;
 }): Promise<GenerateMediaResult> {
   try {
     const res = await fetch(params.endpoint, {
@@ -356,7 +362,7 @@ async function runTextToImage(params: {
         model: params.model,
         prompt: params.prompt,
         n: 1,
-        size: '1024x1024',
+        size: params.size || '1024x1024',
       }),
       signal: AbortSignal.timeout(120000),
     });
@@ -443,6 +449,8 @@ export async function generatePersonaMedia(
         prompt: refPrompt,
         refImg,
         kind: params.kind,
+        size: params.size,
+        filePrefix: params.filePrefix,
       });
       if (editAttempt.result?.imageUrl) {
         return editAttempt.result;
@@ -458,6 +466,8 @@ export async function generatePersonaMedia(
     model,
     prompt,
     kind: params.kind,
+    size: params.size,
+    filePrefix: params.filePrefix,
   });
 }
 
