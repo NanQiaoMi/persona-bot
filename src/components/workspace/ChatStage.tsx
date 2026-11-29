@@ -73,6 +73,8 @@ interface ChatStageProps {
   onRefineReferencePortrait?: (sourceImageUrl: string) => Promise<void>;
   /** 当前打开的群聊（挂在主 bot 下）；为空表示普通单聊 */
   activeGroup?: GroupChat | null;
+  /** 刚进入群、群历史还没拉回来：显示群加载骨架，避免闪出角色欢迎页 */
+  groupLoading?: boolean;
   onOpenGroup?: (groupId: string) => void;
   onExitGroup?: () => void;
   /** 群聊：谁正在输入（自发闲聊播放时由外部设置） */
@@ -99,6 +101,7 @@ export default function ChatStage({
   onQuickCorrect,
   onSelectPersona,
   activeGroup,
+  groupLoading = false,
   onOpenGroup,
   onExitGroup,
   groupTyping,
@@ -480,6 +483,13 @@ export default function ChatStage({
       >
         <div className="max-w-[740px] mx-auto">
           {messages.length === 0 && !streaming ? (
+            activeGroup ? (
+              groupLoading ? (
+                <GroupChatLoadingSkeleton groupName={activeGroup.name} />
+              ) : (
+                <GroupChatEmptyState groupName={activeGroup.name} />
+              )
+            ) : (
             /* Pure Flat Apple-Grade Empty State with Click-to-Customize Living Mascot */
             <div className="pt-16 sm:pt-20 pb-10 flex flex-col items-center text-center gap-8 animate-fade-in">
               <div className="flex flex-col items-center gap-2.5">
@@ -621,6 +631,7 @@ export default function ChatStage({
                 ))}
               </div>
             </div>
+            )
           ) : (
             <div className="space-y-4 pt-3">
               <ChatMessageList
@@ -891,4 +902,62 @@ function isVeryDark(hex: string): boolean {
     return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.08;
+}
+
+/** 群聊正在载入：用消息骨架占位，避免进入群聊时先闪出 bot 的欢迎页 */
+function GroupChatLoadingSkeleton({ groupName }: { groupName: string }) {
+  return (
+    <div
+      className="pt-6 pb-10 flex flex-col gap-5 animate-pulse motion-reduce:animate-none"
+      role="status"
+      aria-label={`正在载入群「${groupName}」`}
+    >
+      <div className="flex items-center justify-center gap-2 text-[12px] tracking-[-0.004em] text-[var(--text-muted)]">
+        <span className="inline-flex items-center gap-1" aria-hidden="true">
+          <span className="typing-dot" />
+          <span className="typing-dot typing-dot-2" />
+          <span className="typing-dot typing-dot-3" />
+        </span>
+        正在载入群聊…
+      </div>
+      {[0, 1, 2].map((row) => {
+        const mine = row === 1;
+        return (
+          <div
+            key={row}
+            className={`flex items-start gap-2.5 ${mine ? "flex-row-reverse" : ""}`}
+          >
+            <div className="w-8 h-8 rounded-full bg-[var(--bg-tertiary)] shrink-0" />
+            <div className={`flex flex-col gap-2 ${mine ? "items-end" : "items-start"}`}>
+              <div className="h-2.5 w-20 rounded-full bg-[var(--bg-tertiary)]" />
+              <div
+                className={`h-10 rounded-[18px] bg-[var(--bg-tertiary)] ${
+                  mine ? "w-44" : row === 0 ? "w-64" : "w-56"
+                }`}
+              />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** 群聊历史已加载但还没有消息：给一个中性的群内空态，不显示任何单聊角色的欢迎页 */
+function GroupChatEmptyState({ groupName }: { groupName: string }) {
+  return (
+    <div className="pt-16 sm:pt-20 pb-10 flex flex-col items-center text-center gap-4 animate-fade-in">
+      <div className="w-12 h-12 rounded-2xl bg-[var(--surface-panel)] border border-[var(--border-hairline)] flex items-center justify-center">
+        <LineIcon name="team" size={22} className="text-[var(--text-muted)]" />
+      </div>
+      <div className="flex flex-col items-center gap-1.5">
+        <h2 className="text-[18px] font-semibold tracking-[-0.022em] text-[var(--text-primary)]">
+          {groupName}
+        </h2>
+        <p className="text-[12.5px] leading-relaxed tracking-[-0.004em] text-[var(--text-muted)]">
+          群聊还没有消息，发第一句和大家打个招呼吧
+        </p>
+      </div>
+    </div>
+  );
 }

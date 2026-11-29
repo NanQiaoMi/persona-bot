@@ -127,6 +127,8 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
   const inputRef = useRef("");
   const [groups, setGroups] = useState<GroupChat[]>([]);
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
+  // 刚点进群、群消息还没拉回来：主区域只显示群加载骨架，不能闪出 bot 的欢迎页
+  const [groupLoadingId, setGroupLoadingId] = useState<string | null>(null);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const activeGroupIdRef = useRef<string | null>(null);
   const activeGroup = activeGroupId
@@ -1174,6 +1176,7 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
         });
         const data = await res.json();
         if (cancelled || activeGroupIdRef.current !== activeGroupId) return;
+        setGroupLoadingId((prev) => (prev === activeGroupId ? null : prev));
         if (!data.success) {
           // 群不存在了：退回主 bot，并重新加载主 bot 自己的聊天记录（否则会一直不让发送）
           activeGroupIdRef.current = null;
@@ -1212,6 +1215,10 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
         }
       } catch (err) {
         console.error("Failed to load group:", err);
+        // 拉取失败也要收起骨架，避免一直卡在加载态
+        if (activeGroupIdRef.current === activeGroupId) {
+          setGroupLoadingId((prev) => (prev === activeGroupId ? null : prev));
+        }
       }
     })();
     return () => {
@@ -1261,6 +1268,7 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
     streamSessionIdRef.current += 1;
     activeGroupIdRef.current = groupId;
     setMessages([]);
+    setGroupLoadingId(groupId);
     setActiveSlug("master-bot");
     setActiveGroupId(groupId);
   };
@@ -2127,6 +2135,7 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
         onRelayToMaster={activeGroup ? undefined : handleRelayToMaster}
         onSelectPersona={handleSelectPersona}
         activeGroup={activeGroup}
+        groupLoading={activeGroupId !== null && groupLoadingId === activeGroupId}
         onOpenGroup={handleSelectGroup}
         onExitGroup={() => handleSelectPersona("master-bot")}
         groupTyping={groupTyping}
