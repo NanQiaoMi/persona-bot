@@ -19,6 +19,7 @@ import type {
 } from "@/lib/persona/spec";
 import { heuristicTraits } from "@/lib/persona/traits";
 import type { DailyLifeState, PersonaRecord } from "@/lib/storage/types";
+import { TraitRadarChart } from "./PersonaVisualCharts";
 
 interface PersonaTuningPanelProps {
   persona: PersonaRecord;
@@ -411,7 +412,10 @@ export default function PersonaTuningPanel({
           <>
             {/* 七维性格雷达图 */}
             <div className="pt-0.5">
-              <TraitRadarChart traits={effectiveTraits} />
+              <TraitRadarChart
+                traits={effectiveTraits}
+                baselineTraits={persona.spec?.baselineTraits}
+              />
             </div>
 
             {/* 思维与防御整体摘要条 */}
@@ -1176,141 +1180,6 @@ function TinyCloseIcon() {
       aria-hidden="true"
     >
       <path d="M18 6L6 18M6 6l12 12" />
-    </svg>
-  );
-}
-
-function TraitRadarChart({ traits }: { traits: PersonaTraitsSpec }) {
-  const cx = 140;
-  const cy = 104;
-  const maxR = 60;
-  const labelR = 73;
-  const count = TRAIT_DIM_META.length;
-  const rings = [1 / 3, 2 / 3, 1];
-
-  const vertexPoint = (index: number, radius: number) => {
-    const angle = -Math.PI / 2 + (index * 2 * Math.PI) / count;
-    return {
-      x: cx + Math.cos(angle) * radius,
-      y: cy + Math.sin(angle) * radius,
-      cos: Math.cos(angle),
-      sin: Math.sin(angle),
-    };
-  };
-
-  const ringPath = (scale: number) =>
-    TRAIT_DIM_META.map((_, idx) => {
-      const pt = vertexPoint(idx, maxR * scale);
-      return `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`;
-    }).join(" ");
-
-  const dataCoords = TRAIT_DIM_META.map((dim, idx) => {
-    const raw = traits[dim.key] ?? 0.5;
-    const clamped = Math.max(0, Math.min(1, raw));
-    const pct = Math.round(clamped * 100);
-    const pt = vertexPoint(idx, maxR * clamped);
-    const labelPt = vertexPoint(idx, labelR);
-    let anchor: "start" | "middle" | "end" = "middle";
-    if (labelPt.cos > 0.25) anchor = "start";
-    else if (labelPt.cos < -0.25) anchor = "end";
-    const ly = idx === 0 ? labelPt.y - 4 : labelPt.sin > 0.65 ? labelPt.y + 4 : labelPt.y;
-    return {
-      key: dim.key,
-      short: dim.short,
-      label: dim.label,
-      pct,
-      x: pt.x,
-      y: pt.y,
-      lx: labelPt.x,
-      ly,
-      anchor,
-    };
-  });
-
-  const dataPolygon = dataCoords
-    .map((d) => `${d.x.toFixed(1)},${d.y.toFixed(1)}`)
-    .join(" ");
-
-  return (
-    <svg
-      viewBox="0 0 280 204"
-      role="img"
-      aria-label="七维性格雷达图"
-      className="w-full max-w-[268px] mx-auto block overflow-visible text-[var(--text-secondary)] select-none"
-    >
-      {/* 3 层同心正七边形网格 */}
-      {rings.map((scale, idx) => (
-        <polygon
-          key={scale}
-          points={ringPath(scale)}
-          fill="none"
-          stroke="currentColor"
-          strokeOpacity={idx === rings.length - 1 ? 0.18 : 0.1}
-          strokeWidth={1}
-        />
-      ))}
-
-      {/* 7 条放射轴线 */}
-      {TRAIT_DIM_META.map((dim, idx) => {
-        const end = vertexPoint(idx, maxR);
-        return (
-          <line
-            key={dim.key}
-            x1={cx}
-            y1={cy}
-            x2={end.x.toFixed(1)}
-            y2={end.y.toFixed(1)}
-            stroke="currentColor"
-            strokeOpacity={0.11}
-            strokeWidth={1}
-          />
-        );
-      })}
-
-      {/* 人格轮廓多边形 */}
-      <polygon
-        points={dataPolygon}
-        fill="#18a999"
-        fillOpacity={0.16}
-        stroke="#18a999"
-        strokeWidth={1.5}
-        strokeLinejoin="round"
-      />
-
-      {/* 7 个顶点圆点与标签 */}
-      {dataCoords.map((d) => (
-        <g key={d.key}>
-          <circle
-            cx={d.x.toFixed(1)}
-            cy={d.y.toFixed(1)}
-            r={2.8}
-            fill="#18a999"
-            stroke="var(--surface-card, #ffffff)"
-            strokeWidth={1.25}
-          >
-            <title>{`${d.label}: ${d.pct}%`}</title>
-          </circle>
-          <text
-            x={d.lx.toFixed(1)}
-            y={d.ly.toFixed(1)}
-            textAnchor={d.anchor}
-            dominantBaseline="central"
-            fontSize="10"
-          >
-            <tspan fill="var(--text-secondary)" fontWeight="500">
-              {d.short}
-            </tspan>
-            <tspan
-              dx="3"
-              fill="var(--text-primary)"
-              fontWeight="600"
-              style={{ fontVariantNumeric: "tabular-nums" }}
-            >
-              {d.pct}%
-            </tspan>
-          </text>
-        </g>
-      ))}
     </svg>
   );
 }

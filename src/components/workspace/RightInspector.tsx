@@ -17,6 +17,7 @@ import BlobMascot, { getMascotConfigForPersona } from "./BlobMascot";
 import GrowthLogPanel from "./GrowthLogPanel";
 import MomentsFeed from "./MomentsFeed";
 import PersonaTuningPanel from "./PersonaTuningPanel";
+import { IntimacyStageTrack, PadEmotionQuadrant } from "./PersonaVisualCharts";
 import WorldAssetsPanel from "./WorldAssetsPanel";
 
 type LibraryTab = "emotion" | "persona" | "memories" | "growth" | "corrections";
@@ -197,11 +198,6 @@ function RightInspector({
     );
   }
 
-  const pleasurePct = Math.round(
-    ((persona.emotionState.pleasure + 1) / 2) * 100
-  );
-  const arousalPct = Math.round(persona.emotionState.arousal * 100);
-  const dominancePct = Math.round(persona.emotionState.dominance * 100);
   const mascotCfg = getMascotConfigForPersona(persona.slug, persona.profile);
 
   return (
@@ -370,27 +366,10 @@ function RightInspector({
                         persona.emotionState.primary}
                     </span>
                   </div>
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[11.5px] text-[var(--text-secondary)] truncate">
-                          亲密度 / 好感度
-                        </span>
-                        <span className="shrink-0 px-2 py-0.5 rounded-full bg-rose-500/10 border border-rose-500/15 text-rose-500 text-[10px] font-medium">
-                          {resolveRelationStage(persona.intimacy).label}
-                        </span>
-                      </div>
-                      <span className="text-rose-500 text-[11.5px] font-semibold tabular-nums shrink-0">
-                        ♥ {persona.intimacy}%
-                      </span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-rose-400 via-amber-400 to-[#18a999] transition-all duration-500"
-                        style={{ width: `${persona.intimacy}%` }}
-                      />
-                    </div>
-                  </div>
+                  <IntimacyStageTrack
+                    intimacy={persona.intimacy}
+                    stageLabel={resolveRelationStage(persona.intimacy).label}
+                  />
                   {persona.emotionState.sulking && (
                     <div className="mt-1 p-2.5 rounded-xl bg-rose-500/[0.07] border border-rose-500/20 flex items-center justify-between gap-2">
                       <div className="min-w-0 space-y-0.5">
@@ -446,54 +425,16 @@ function RightInspector({
                       PAD
                     </span>
                   </div>
-                  <div>
-                    <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-[var(--text-secondary)]">
-                        愉悦度 (Pleasure)
-                      </span>
-                      <span className="tabular-nums font-medium text-[var(--text-primary)]">
-                        {pleasurePct}%
-                      </span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-[var(--accent-teal,#18a999)] transition-all duration-300"
-                        style={{ width: `${pleasurePct}%` }}
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-[var(--text-secondary)]">
-                        激活度 (Arousal)
-                      </span>
-                      <span className="tabular-nums font-medium text-[var(--text-primary)]">
-                        {arousalPct}%
-                      </span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-sky-500/85 transition-all duration-300"
-                        style={{ width: `${arousalPct}%` }}
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-[var(--text-secondary)]">
-                        掌控感 (Dominance)
-                      </span>
-                      <span className="tabular-nums font-medium text-[var(--text-primary)]">
-                        {dominancePct}%
-                      </span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-violet-500/85 transition-all duration-300"
-                        style={{ width: `${dominancePct}%` }}
-                      />
-                    </div>
-                  </div>
+                  <PadEmotionQuadrant
+                    pleasure={persona.emotionState.pleasure}
+                    arousal={persona.emotionState.arousal}
+                    dominance={persona.emotionState.dominance}
+                    recentPad={persona.emotionState.recentPad}
+                    moodLabel={
+                      persona.emotionState.moodLabel ||
+                      persona.emotionState.primary
+                    }
+                  />
                 </div>
 
                 <div className="p-3.5 rounded-2xl bg-[var(--surface-card,var(--bg-composer))] border border-[var(--border-hairline,var(--border-subtle))] shadow-[var(--active-row-shadow)] space-y-2">
