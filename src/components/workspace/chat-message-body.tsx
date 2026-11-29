@@ -24,6 +24,26 @@ export function renderInlineMarkdown(text: string) {
   });
 }
 
+const TAIL_FADE_LEN = 3;
+
+/**
+ * 流式输出时把最后几个字拆出来做渐隐。
+ * 只在纯文本里做：带 **加粗** / `代码` 标记的段落直接跳过，
+ * 否则从中截断会把标记符号暴露出来。
+ */
+function splitStreamTail(
+  block: string,
+  showCursor: boolean
+): { head: string; tail: string[] } | null {
+  if (!showCursor) return null;
+  if (block.includes("*") || block.includes("`")) return null;
+  const chars = Array.from(block);
+  if (chars.length < 6) return null;
+  const tail = chars.slice(-TAIL_FADE_LEN);
+  if (tail.some((ch) => ch === "\n")) return null;
+  return { head: chars.slice(0, -TAIL_FADE_LEN).join(""), tail };
+}
+
 function GrokMessageBodyImpl({
   content,
   showCursor = false,
@@ -48,9 +68,21 @@ function GrokMessageBodyImpl({
             </pre>
           );
         }
+        const tail = isLast ? splitStreamTail(block, showCursor) : null;
         return (
           <p key={bIdx} className="whitespace-pre-wrap break-words">
-            {renderInlineMarkdown(block)}
+            {tail ? (
+              <>
+                {renderInlineMarkdown(tail.head)}
+                {tail.tail.map((ch, tIdx) => (
+                  <span key={`tail-${tIdx}`} className={`stream-tail-${tIdx + 1}`}>
+                    {ch}
+                  </span>
+                ))}
+              </>
+            ) : (
+              renderInlineMarkdown(block)
+            )}
             {showCursor && isLast && <span className="grok-cursor" />}
           </p>
         );
