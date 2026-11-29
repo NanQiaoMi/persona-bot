@@ -12,7 +12,6 @@ import {
   SearchResultItem,
 } from "@/lib/storage/types";
 import BlobMascot, { getMascotConfigForPersona } from "./BlobMascot";
-import { bubbleTintStyle } from "./bubble-style";
 import GrokComposer from "./GrokComposer";
 import { GroupTypingRow } from "./GroupMessageRow";
 import SaveSceneAssetButton from "./SaveSceneAssetButton";
@@ -723,10 +722,9 @@ export default function ChatStage({
                       ).map((bText, bIdx, arr) => (
                         <div
                           key={bIdx}
-                          style={bubbleTintStyle(mascotCfg.color)}
                           className={`max-w-[85%] sm:max-w-[580px] rounded-[20px] ${
                             bIdx === 0 ? "rounded-tl-[6px] animate-msg-ai" : "animate-fade-in"
-                          } bubble-ai-surface border border-[var(--border-hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.035),0_2px_8px_rgba(0,0,0,0.2)] px-4 py-2.5`}
+                          } bg-[var(--bg-bubble-ai)] border border-[var(--border-hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.035),0_2px_8px_rgba(0,0,0,0.2)] px-4 py-2.5`}
                         >
                           <GrokMessageBody
                             content={bText}
