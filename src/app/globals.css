@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* 应用主题通过 <html data-theme> 切换，dark: 变体必须跟随它，而不是系统 prefers-color-scheme */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 @theme {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
