@@ -244,20 +244,12 @@ function ChatMessageList({
                 if (isUser) {
                   const userMsgKey = msg.id || `u-${idx}`;
                   const isUserCopied = copiedMsgKey === userMsgKey;
-                  const isUserContinuation = Boolean(
-                    !showTimeDivider &&
-                      !newDividerNode &&
-                      prevMsg &&
-                      prevMsg.role === "user"
-                  );
                   return (
                     <Fragment key={msg.id || `${msg.timestamp}-${idx}`}>
                       {timeDividerNode}
                       {newDividerNode}
                       <div
-                        className={`group/msg flex flex-col items-end animate-msg-user ${
-                          isUserContinuation ? "-mt-1.5" : ""
-                        }`}
+                        className="group/msg flex flex-col items-end animate-msg-user"
                       >
                         {msg.imageUrl && (
                           <button
@@ -308,9 +300,7 @@ function ChatMessageList({
                               </button>
                             </div>
                           )}
-                          <div className={`max-w-[80%] sm:max-w-[74%] px-4 py-2.5 rounded-[20px] ${
-                            isUserContinuation ? "" : "rounded-tr-[6px]"
-                          } bg-[var(--user-capsule)] text-[var(--user-capsule-text)] border border-black/[0.08] dark:border-white/[0.1] shadow-[0_1px_3px_rgba(0,0,0,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_2px_10px_rgba(0,0,0,0.28)] text-[14px] leading-[1.6] tracking-[-0.006em]`}>
+                          <div className="max-w-[80%] sm:max-w-[74%] px-4 py-2.5 rounded-[20px] rounded-tr-[6px] bg-[var(--user-capsule)] text-[var(--user-capsule-text)] border border-black/[0.08] dark:border-white/[0.1] shadow-[0_1px_3px_rgba(0,0,0,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_2px_10px_rgba(0,0,0,0.28)] text-[14px] leading-[1.6] tracking-[-0.006em]">
                             <p className="whitespace-pre-wrap break-words">
                               {msg.content}
                             </p>
@@ -338,9 +328,7 @@ function ChatMessageList({
                   <Fragment key={msg.id || `${msg.timestamp}-${idx}`}>
                     {timeDividerNode}
                     <div
-                      className={`group/msg flex flex-col items-start animate-msg-ai w-full ${
-                        isContinuation ? "-mt-1.5" : ""
-                      }`}
+                      className="group/msg flex flex-col items-start animate-msg-ai w-full"
                     >
                     {/* Inter-Bot "N 条消息往来：" Compact Overlapping Chip Bar */}
                     {reports.length > 0 && (
@@ -497,14 +485,14 @@ function ChatMessageList({
                       >
                         <div
                           data-bubble-run={bubbleRunKeys[idx]}
-                          className="max-w-[85%] sm:max-w-[580px] flex flex-col items-stretch gap-[3px] min-w-0"
+                          className="max-w-[85%] sm:max-w-[580px] flex flex-col items-stretch gap-4 min-w-0"
                         >
                           {visibleBursts.map((burstText, bIdx) => (
                             <div
                               key={bIdx}
-                              className={`max-w-full rounded-[20px] ${
+                              className={`max-w-full rounded-[20px] rounded-tl-[6px] ${
                                 bIdx === 0 && !isContinuation
-                                  ? "rounded-tl-[6px] animate-msg-spring"
+                                  ? "animate-msg-spring"
                                   : "animate-fade-in"
                               } bg-[var(--bg-bubble-ai)] border border-[var(--border-hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.035),0_2px_8px_rgba(0,0,0,0.2)] px-4 py-2.5`}
                             >
