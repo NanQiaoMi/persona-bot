@@ -19,6 +19,7 @@ import ThoughtSearchTrace from "./ThoughtSearchTrace";
 import ChatMessageList, { type LightboxMedia } from "./ChatMessageList";
 import { GrokMessageBody } from "./chat-message-body";
 import { useStableCallback } from "@/lib/hooks/use-stable-callback";
+import { computeRunTargetWidth } from "@/lib/chat/bubble-runs";
 
 interface StreamingState {
   isSearching: boolean;
@@ -85,11 +86,8 @@ interface ChatStageProps {
   backgroundTypingName?: string | null;
 }
 
-/** 组内统一宽度的封顶：超过这个宽度的长消息保持自身宽度，不再把整组拉宽 */
-const BUBBLE_RUN_MAX_WIDTH = 420;
-
 /**
- * 同一个人连发的一组气泡统一到组内最宽一条的宽度（最多到封顶宽度）。
+ * 同一个人连发的一组气泡统一到「组内最宽一条、最多 420px」的宽度。
  * 只写 DOM 内联宽度、不触发 React 重渲染；先清空再批量测量，避免读写交替抖动。
  * 测量用 offsetWidth 而不是 getBoundingClientRect：入场动画带 scale 变换，
  * 后者会把宽度量成缩放后的值。
@@ -114,15 +112,11 @@ function equalizeBubbleRuns(container: HTMLElement | null) {
     else groups.set(key, [el]);
   }
   for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    let max = 0;
-    for (const el of group) max = Math.max(max, natural.get(el) || 0);
-    if (!(max > 0)) continue;
-    const target = Math.min(Math.ceil(max * 100) / 100, BUBBLE_RUN_MAX_WIDTH);
-    for (const el of group) {
-      if ((natural.get(el) || 0) > target) continue;
-      el.style.width = `${target}px`;
-    }
+    const target = computeRunTargetWidth(
+      group.map((el) => natural.get(el) || 0)
+    );
+    if (target === null) continue;
+    for (const el of group) el.style.width = `${target}px`;
   }
 }
 
