@@ -7,6 +7,7 @@ import type { ConversationMessage, MediaCard } from "@/lib/storage/types";
 import BotCreatedCardView from "./BotCreatedCardView";
 import BlobMascot from "./BlobMascot";
 import type { MascotShapeId } from "./mascot-palette";
+import { CHAT_SYSTEM_ROW_SPACING, GROUP_BUBBLE_SURFACE } from "./chat-styles";
 
 export interface MentionSegment {
   text: string;
@@ -75,8 +76,7 @@ interface GroupMessageRowProps {
   botCreatedExists?: boolean;
 }
 
-const BUBBLE_CLASS =
-  "max-w-[82%] sm:max-w-[78%] rounded-[20px] bg-[var(--bg-bubble-ai)] border border-[var(--border-hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.035),0_2px_8px_rgba(0,0,0,0.2)] px-4 py-2.5 break-words";
+const BUBBLE_CLASS = GROUP_BUBBLE_SURFACE;
 
 export function GroupMessageRow({
   msg,
@@ -163,7 +163,7 @@ export function GroupMessageRow({
         {/* 只发了表情包时没有文字，不画空气泡 */}
         {(text.trim() || msg.quote) && (
         <div className="flex items-end gap-1.5 w-full">
-          <div className={`${BUBBLE_CLASS} ${showHeader ? "rounded-tl-[6px]" : ""}`}>
+          <div className={BUBBLE_CLASS}>
             {msg.quote && (
               <div
                 className="mb-1.5 max-w-full truncate border-l-2 border-[var(--border-strong)] pl-2.5 text-[12px] text-[var(--text-muted)]"
@@ -210,17 +210,23 @@ export function GroupMessageRow({
         )}
 
         {/* 照片 / 表情包：生成中显示占位，完成后显示图片 */}
-        {(msg.mediaCards || [])
-          .map((card, idx) =>
-            card.type === "photo" || card.type === "sticker" ? (
-              <GroupMediaCard
-                key={idx}
-                card={card}
-                name={bot?.name || ""}
-                accent={bot?.color}
-                onRetry={onRetryMedia ? () => onRetryMedia(msg.id, idx) : undefined}
-              />
-            ) : null
+        {msg.mediaCards &&
+          msg.mediaCards.some(
+            (card) => card.type === "photo" || card.type === "sticker"
+          ) && (
+            <div className="mt-2 space-y-2 w-full max-w-md">
+              {msg.mediaCards.map((card, idx) =>
+                card.type === "photo" || card.type === "sticker" ? (
+                  <GroupMediaCard
+                    key={idx}
+                    card={card}
+                    name={bot?.name || ""}
+                    accent={bot?.color}
+                    onRetry={onRetryMedia ? () => onRetryMedia(msg.id, idx) : undefined}
+                  />
+                ) : null
+              )}
+            </div>
           )}
       </div>
     </div>
@@ -248,7 +254,7 @@ function GroupMediaCard({
         title={card.caption}
         loading="lazy"
         decoding="async"
-        className={`mt-1.5 rounded-2xl border border-[var(--border-subtle)] object-cover ${
+        className={`rounded-2xl border border-[var(--border-subtle)] object-cover ${
           isSticker ? "w-[120px] h-[120px] bg-transparent" : "max-w-[220px] max-h-[280px]"
         }`}
       />
@@ -260,7 +266,7 @@ function GroupMediaCard({
 /** 群聊中的居中灰色系统提示（如「A 拍了拍 B」） */
 export function GroupSystemTip({ text }: { text: string }) {
   return (
-    <div className="flex justify-center my-2.5">
+    <div className={`flex justify-center ${CHAT_SYSTEM_ROW_SPACING}`}>
       <span className="rounded-full bg-[var(--surface-panel)]/85 border border-[var(--border-hairline)] px-3 py-0.5 text-[11px] tracking-[0.005em] text-[var(--text-muted)]">
         {text}
       </span>
@@ -312,7 +318,7 @@ export function GroupTypingRow({
 /** 「以下为新消息」分割线 */
 export function NewMessagesDivider() {
   return (
-    <div className="flex items-center gap-3 my-3.5 w-full">
+    <div className={`flex items-center gap-3 ${CHAT_SYSTEM_ROW_SPACING} w-full`}>
       <div className="h-px flex-1 bg-[var(--border-hairline)]" />
       <span className="text-[10.5px] font-medium tracking-[0.02em] text-[var(--accent-cyan)]">以下为新消息</span>
       <div className="h-px flex-1 bg-[var(--border-hairline)]" />

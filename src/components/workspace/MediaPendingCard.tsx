@@ -38,7 +38,7 @@ export default function MediaPendingCard({
   if (busy) {
     return (
       <div
-        className="mt-1.5 inline-flex flex-col items-start gap-1"
+        className="inline-flex flex-col items-start gap-1"
         role="status"
         aria-live="polite"
         title={card.caption}
@@ -65,7 +65,7 @@ export default function MediaPendingCard({
 
   return (
     <div
-      className={`relative mt-1.5 overflow-hidden rounded-[16px] border border-[var(--border-hairline,var(--border-subtle))] bg-[var(--surface-panel,var(--bg-secondary))] ${
+      className={`relative overflow-hidden rounded-[16px] border border-[var(--border-hairline,var(--border-subtle))] bg-[var(--surface-panel,var(--bg-secondary))] ${
         isSticker ? "w-[132px] h-[132px]" : "w-[220px] h-[164px]"
       }`}
       style={{ ["--media-dot" as string]: dotColor(accent) }}
