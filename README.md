@@ -12,6 +12,26 @@
 - 📱 **微信风格 UI** - 熟悉的聊天界面
 - 🐳 **Docker 部署** - 一键部署
 
+## 界面预览
+
+> 以下界面截图基于本地模拟数据捕获（不含任何真实密钥或隐私数据）。
+
+### 浅色工作台与主动多媒体消息
+
+![浅色工作台与主动多媒体消息](docs/images/workspace-light.png)
+
+### 深色模式工作台
+
+![深色模式工作台](docs/images/workspace-dark.png)
+
+### 主动照片与沉浸式灯箱预览
+
+![主动照片与沉浸式灯箱预览](docs/images/proactive-media-lightbox.png)
+
+### PAD 情绪状态机与人设调校面板
+
+![PAD 情绪状态机与人设调校面板](docs/images/persona-tuner.png)
+
 ## 快速开始
 
 ### 本地开发
