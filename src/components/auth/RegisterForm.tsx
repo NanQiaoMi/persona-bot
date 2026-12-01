@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import AppMark from "@/components/brand/AppMark";
 
 export default function RegisterForm() {
   const [formData, setFormData] = useState({
@@ -61,10 +62,8 @@ export default function RegisterForm() {
         {/* Logo */}
         <div className="text-center mb-8">
           <Link href="/" className="inline-flex items-center gap-2 mb-6">
-            <div className="w-10 h-10 rounded-xl bg-[#07C160] flex items-center justify-center">
-              <span className="text-white text-xl">💬</span>
-            </div>
-            <span className="text-xl font-bold text-[#353535]">PersonaBot</span>
+            <AppMark size={40} />
+            <span className="text-xl font-bold text-[var(--text-primary)]">PersonaBot</span>
           </Link>
           <h1 className="text-2xl font-bold text-[#353535] mb-2">创建账号</h1>
           <p className="text-[#999999]">注册后开始创建你的AI角色</p>
