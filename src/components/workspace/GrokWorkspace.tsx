@@ -17,6 +17,7 @@ import AvatarPickerModal from "./AvatarPickerModal";
 import { PERSONAS_CHANGED_EVENT } from "./BotCreatedCardView";
 import ChatStage from "./ChatStage";
 import { createFrameBatcher } from "@/lib/chat/frame-batcher";
+import { resolveDisplayPersona } from "@/lib/persona/display-persona";
 import { useStableCallback } from "@/lib/hooks/use-stable-callback";
 import { hasPendingMedia } from "@/lib/media/media-state";
 import { MEDIA_POLL_MIN_MS, nextMediaPollDelay } from "@/lib/media/media-fingerprint";
@@ -55,8 +56,17 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
   const [activeSlug, setActiveSlug] = useState<string>(
     initialSlug || "lu-xi"
   );
-  const [activePersona, setActivePersona] = useState<PersonaRecord | null>(
-    null
+  // 按角色存完整资料：显示时只取当前选中的那个，切换瞬间不会残留上一个角色的名字；
+  // 看过的角色再切回来时也能立刻显示，后台刷新后再覆盖
+  const [personaBySlug, setPersonaBySlug] = useState<Record<string, PersonaRecord>>({});
+  const activePersona: PersonaRecord | null = personaBySlug[activeSlug] ?? null;
+  const storePersona = useCallback((persona: PersonaRecord) => {
+    setPersonaBySlug((prev) => ({ ...prev, [persona.slug]: persona }));
+  }, []);
+  // 聊天区显示用：还没加载过完整资料时，先用左侧列表里的名字/头像顶上（只读，不可拿去保存）
+  const displayPersona = useMemo(
+    () => resolveDisplayPersona(activeSlug, personaBySlug, personas),
+    [activeSlug, personaBySlug, personas]
   );
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [draftsBySlug, setDraftsBySlug] = useState<Record<string, string>>({});
@@ -481,7 +491,7 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
           tags: nextTags,
           appearanceAnchor: nextAnchor,
         };
-        setActivePersona(nextPersona);
+        storePersona(nextPersona);
         setActiveMode(nextPersona.defaultMode || "authentic");
       }
       if (activeGroupIdRef.current) {
@@ -502,7 +512,7 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
         loadedChannelSlugRef.current = slug;
       }
     }
-  }, [applyServerMessages, checkMomentsUpdate]);
+  }, [applyServerMessages, checkMomentsUpdate, storePersona]);
 
   const requestMediaRecover = useCallback(async (target: { slug?: string; groupId?: string }) => {
     try {
@@ -856,14 +866,14 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
 
   useEffect(() => {
     if (typeof document === "undefined") return;
-    if (streaming && activePersona) {
-      document.title = `${activePersona.name} 正在输入... · PersonaBot`;
-    } else if (activePersona) {
-      document.title = `${activePersona.name} — PersonaBot`;
+    if (streaming && displayPersona) {
+      document.title = `${displayPersona.name} 正在输入... · PersonaBot`;
+    } else if (displayPersona) {
+      document.title = `${displayPersona.name} — PersonaBot`;
     } else {
       document.title = "PersonaBot — Grok Bot 拟人桌面工作台";
     }
-  }, [streaming, activePersona]);
+  }, [streaming, displayPersona]);
 
   const handleToggleTheme = () => {
     const next = theme === "dark" ? "light" : "dark";
@@ -1510,12 +1520,15 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
                   : prev
               );
             } else if (payload.type === "emotion") {
-              setActivePersona((prev) =>
-                prev
+              setPersonaBySlug((prev) =>
+                prev[requestSlug]
                   ? {
                       ...prev,
-                      emotionState: payload.emotionState,
-                      intimacy: payload.intimacy,
+                      [requestSlug]: {
+                        ...prev[requestSlug],
+                        emotionState: payload.emotionState,
+                        intimacy: payload.intimacy,
+                      },
                     }
                   : prev
               );
@@ -1960,7 +1973,7 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
       );
       const data = await res.json();
       if (data.success && data.persona) {
-        setActivePersona(data.persona);
+        storePersona(data.persona);
         await loadPersonaList();
       }
     } catch (err) {
@@ -1990,7 +2003,7 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
       );
       const data = await res.json();
       if (data.success && data.persona) {
-        setActivePersona(data.persona);
+        storePersona(data.persona);
       }
     } catch (err) {
       console.error("Failed to add correction:", err);
@@ -2119,7 +2132,7 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
 
       <ChatStage
         onRetryMedia={handleRetryMedia}
-        persona={activePersona}
+        persona={displayPersona}
         personas={personas}
         messages={messages}
         streaming={streaming}
@@ -2140,7 +2153,7 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
         onExitGroup={() => handleSelectPersona("master-bot")}
         groupTyping={groupTyping}
         backgroundTypingName={
-          backgroundTyping === "对方" ? activePersona?.name || "对方" : backgroundTyping
+          backgroundTyping === "对方" ? displayPersona?.name || "对方" : backgroundTyping
         }
         newMessagesFromId={newMessagesFromId}
         thinkMode={thinkMode}
