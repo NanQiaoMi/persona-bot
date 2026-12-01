@@ -21,6 +21,8 @@ import ThoughtSearchTrace from "./ThoughtSearchTrace";
 import MediaPendingCard from "./MediaPendingCard";
 import LineIcon from "./LineIcon";
 import { GrokMessageBody, formatSmartImTimestamp } from "./chat-message-body";
+import { buildMessageTimeline } from "@/lib/chat/message-timeline";
+import { AI_BUBBLE_SURFACE, CHAT_SYSTEM_ROW_SPACING } from "./chat-styles";
 
 export interface LightboxMedia {
   url: string;
@@ -135,32 +137,14 @@ function ChatMessageList({
     };
   }, [activeGroup, personas]);
 
-  // 同一个人连续发出的消息归为一组（遇到时间分割线或换人就断开），
-  // 组内气泡在 ChatStage 里统一到最宽一条的宽度
-  const bubbleRunKeys = useMemo(() => {
-    const keys: string[] = [];
-    let runKey: string | null = null;
-    for (let idx = 0; idx < messages.length; idx++) {
-      const msg = messages[idx];
-      const prev = idx > 0 ? messages[idx - 1] : null;
-      const prevTs = prev?.timestamp ? new Date(prev.timestamp).getTime() : 0;
-      const currTs = msg.timestamp ? new Date(msg.timestamp).getTime() : 0;
-      const timeBreak =
-        idx === 0 || (prevTs > 0 && currTs > 0 && currTs - prevTs > 5 * 60 * 1000);
-      const speaker = msg.fromBot?.slug || "";
-      const continuation =
-        !timeBreak &&
-        prev?.role === "assistant" &&
-        (prev.fromBot?.slug || "") === speaker;
-      if (continuation && runKey) {
-        keys.push(runKey);
-      } else {
-        runKey = msg.id || `run-${idx}`;
-        keys.push(runKey);
-      }
-    }
-    return keys;
-  }, [messages]);
+  // 时间分隔线、连续消息与气泡分组共用一套规则，组内气泡在 ChatStage 里统一宽度
+  const timeline = useMemo(
+    () =>
+      buildMessageTimeline(messages, {
+        forcedBreakBeforeId: activeGroup ? newMessagesFromId : null,
+      }),
+    [messages, activeGroup, newMessagesFromId]
+  );
 
   return (
     <>
@@ -170,21 +154,11 @@ function ChatMessageList({
                   !isUser && msg.bursts && msg.bursts.length > 0
                     ? msg.bursts
                     : [msg.content];
-                const prevMsg = idx > 0 ? messages[idx - 1] : null;
-                const prevTs = prevMsg?.timestamp
-                  ? new Date(prevMsg.timestamp).getTime()
-                  : 0;
-                const currTs = msg.timestamp
-                  ? new Date(msg.timestamp).getTime()
-                  : 0;
-                const showTimeDivider =
-                  idx === 0 ||
-                  (prevTs > 0 &&
-                    currTs > 0 &&
-                    currTs - prevTs > 5 * 60 * 1000);
+                const entry = timeline[idx];
+                const showTimeDivider = entry?.showTimeDivider ?? false;
 
                 const timeDividerNode = showTimeDivider ? (
-                  <div className="w-full pt-3 pb-1.5 text-center">
+                  <div className={`w-full ${CHAT_SYSTEM_ROW_SPACING} text-center`}>
                     <span className="inline-block px-2.5 py-0.5 rounded-full text-[10.5px] font-medium tracking-[0.02em] text-[var(--text-muted)]/85 type-mono-num select-none">
                       {formatSmartImTimestamp(msg.timestamp)}
                     </span>
@@ -209,19 +183,12 @@ function ChatMessageList({
 
                 // 群聊：微信群样式（左侧头像、名字、引用、@ 高亮）
                 if (activeGroup && !isUser && msg.fromBot) {
-                  const groupContinuation = Boolean(
-                    !showTimeDivider &&
-                      !newDividerNode &&
-                      prevMsg &&
-                      prevMsg.role === "assistant" &&
-                      !prevMsg.systemTip &&
-                      prevMsg.fromBot?.slug === msg.fromBot.slug
-                  );
+                  const groupContinuation = Boolean(entry?.continuation);
                   return (
                     <Fragment key={msg.id || `${msg.timestamp}-${idx}`}>
                       {timeDividerNode}
                       {newDividerNode}
-                      <div className={`animate-msg-ai w-full ${groupContinuation ? "-mt-1.5" : ""}`}>
+                      <div className="animate-msg-ai w-full">
                         <GroupMessageRow
                           msg={msg}
                           showHeader={!groupContinuation}
@@ -313,12 +280,7 @@ function ChatMessageList({
 
                 const reports = msg.interBotReports || [];
                 const reportsOpen = expandedReportsId === msg.id;
-                const isContinuation = Boolean(
-                  !showTimeDivider &&
-                    prevMsg &&
-                    prevMsg.role === "assistant" &&
-                    (prevMsg.fromBot?.slug || "") === (msg.fromBot?.slug || "")
-                );
+                const isContinuation = Boolean(entry?.continuation);
                 const visibleBursts = bursts.filter((b) => (b || "").trim());
                 const aiMsgKey = msg.id || `a-${idx}`;
                 const isAiCopied = copiedMsgKey === aiMsgKey;
@@ -484,17 +446,17 @@ function ChatMessageList({
                         }}
                       >
                         <div
-                          data-bubble-run={bubbleRunKeys[idx]}
+                          data-bubble-run={entry?.runKey}
                           className="max-w-[85%] sm:max-w-[580px] flex flex-col items-stretch gap-4 min-w-0"
                         >
                           {visibleBursts.map((burstText, bIdx) => (
                             <div
                               key={bIdx}
-                              className={`max-w-full rounded-[20px] rounded-tl-[6px] ${
+                              className={`max-w-full ${AI_BUBBLE_SURFACE} ${
                                 bIdx === 0 && !isContinuation
                                   ? "animate-msg-spring"
                                   : "animate-fade-in"
-                              } bg-[var(--bg-bubble-ai)] border border-[var(--border-hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.035),0_2px_8px_rgba(0,0,0,0.2)] px-4 py-2.5`}
+                              }`}
                             >
                               <GrokMessageBody content={burstText} />
                             </div>
