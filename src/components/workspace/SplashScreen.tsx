@@ -12,7 +12,7 @@ import {
   type SplashSteps,
   type SplashVariant,
 } from "@/lib/motion/splash";
-import { BUILTIN_MASCOT_PRESETS, MASCOT_SHAPES } from "./mascot-palette";
+import { APP_MARK_CREW, APP_MARK_PIECE_SIZE } from "@/lib/brand/app-mark";
 
 const WORDMARK = "PersonaBot".split("");
 
@@ -20,26 +20,10 @@ const WORDMARK = "PersonaBot".split("");
 // 顺序 = 左上、右上、右下、左下。
 // 性能：所有会动的都是 HTML 包裹层（只动 transform / opacity，走合成线程），
 // 里面的 SVG 一律静止，避免 Chrome 每帧在主线程重绘 SVG。
-const PIECE_SIZE = 57.6; // 每个角色在风车里的尺寸（px）
-// 风车槽位中心（px，相对 150×150 的标志框）：左上、右上、右下、左下
-const SLOT_CENTERS: Array<[number, number]> = [
-  [46.3, 36.3],
-  [113.7, 46.3],
-  [103.7, 113.7],
-  [36.3, 103.7],
-];
+const PIECE_SIZE = APP_MARK_PIECE_SIZE;
 
-const CREW = (["lu-xi", "xia-you", "shen-zhi", "chen-ye"] as const).map((slug, i) => {
-  const preset = BUILTIN_MASCOT_PRESETS[slug];
-  return {
-    slug,
-    color: preset.color,
-    path: MASCOT_SHAPES.find((s) => s.id === preset.shape)!.path,
-    eye: MASCOT_SHAPES.find((s) => s.id === preset.shape)!.eye,
-    startDeg: -135 + i * 90,
-    slot: SLOT_CENTERS[i],
-  };
-});
+// 风车几何与应用图标共用（src/lib/brand/app-mark.ts），保证启动画面落定后和 favicon 一模一样
+const CREW = APP_MARK_CREW.map((c, i) => ({ ...c, startDeg: -135 + i * 90 }));
 
 export type SplashPhase = "playing" | "exiting" | "done";
 
