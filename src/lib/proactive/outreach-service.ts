@@ -6,6 +6,7 @@
 import { computeIntimacyUpdate } from '@/lib/emotion/turn';
 import { generateProactiveMessage } from '@/lib/grok/proactive-engine';
 import { resolveLlmConfig } from '@/lib/llm/client';
+import { enqueueNewMediaCards } from '@/lib/media/media-jobs';
 import { getOrInitDailyLife } from '@/lib/persona/daily-life';
 import { getPresenceState } from '@/lib/persona/daily-rhythm';
 import { getDueTopics, markAskedTopics } from '@/lib/persona/pending-topics';
@@ -16,8 +17,9 @@ import {
   OutreachPick,
   pruneLog,
 } from '@/lib/proactive/scheduler';
+import { proactiveMediaAllowance, toPendingMediaCards } from '@/lib/proactive/proactive-media';
 import { storageRepo } from '@/lib/storage/repository';
-import type { ConversationMessage, PersonaRecord } from '@/lib/storage/types';
+import type { ConversationMessage, PersonaRecord, RuntimeSettings } from '@/lib/storage/types';
 
 export type OutreachMode = 'tick' | 'catchup';
 
@@ -91,7 +93,7 @@ async function runOutreachInner(params: {
       const persona = records.find((p) => p.slug === pick.slug);
       if (!persona) continue;
       try {
-        const message = await composeAndSave(persona, pick.at, params.mode, llm);
+        const message = await composeAndSave(persona, pick.at, params.mode, llm, settings);
         sent.push({ slug: persona.slug, name: persona.name, message });
       } catch (err) {
         console.error('Outreach compose failed:', persona.slug, err);
@@ -110,7 +112,8 @@ async function composeAndSave(
   persona: PersonaRecord,
   at: Date,
   mode: OutreachMode,
-  llm: ReturnType<typeof resolveLlmConfig>
+  llm: ReturnType<typeof resolveLlmConfig>,
+  settings: RuntimeSettings
 ): Promise<ConversationMessage> {
   const history = await storageRepo.getConversation(persona.slug, 8);
   const last = history[history.length - 1];
@@ -146,9 +149,11 @@ async function composeAndSave(
       currentHour: at.getHours(),
       recentMessages: history,
       extraContext,
+      allowMedia: proactiveMediaAllowance(settings),
     },
     llm
   );
+  const mediaCards = toPendingMediaCards(result.mediaCards, settings, llm.canCall);
 
   const message: ConversationMessage = {
     id: `msg_${at.getTime()}_outreach_${persona.slug}`,
@@ -161,6 +166,7 @@ async function composeAndSave(
     intimacyChange: result.intimacyChange,
     modelUsed: result.source === 'llm' ? result.modelUsed : '离线演示',
     proactive: mode,
+    ...(mediaCards ? { mediaCards } : {}),
   };
 
   const updatedIntimacy = computeIntimacyUpdate({
@@ -180,6 +186,8 @@ async function composeAndSave(
     updatedIntimacy.relationship
   );
   await storageRepo.appendMessages(persona.slug, [message]);
+  // 带了图就由服务端直接开始生成，不依赖页面开着
+  if (mediaCards) void enqueueNewMediaCards({ slug: persona.slug, messages: [message] });
   if (dueTopics.length > 0) {
     await storageRepo.updateMemoryState(persona.slug, (s) => ({
       ...s,

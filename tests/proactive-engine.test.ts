@@ -209,3 +209,78 @@ describe('主动消息接入作息与待关心的事（路由）', () => {
     }
   });
 });
+
+describe('主动消息带图', () => {
+  const persona = subs[0];
+  const reply = (content: string) =>
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+
+  it('允许时提示模型可以附图；不允许时不提', () => {
+    const allowed = buildProactiveInstruction({ kind: 'greeting', currentHour: 15 }, 'afternoon', {
+      photo: true,
+      sticker: true,
+    });
+    expect(allowed).toContain('[PHOTO:');
+    expect(allowed).toContain('[STICKER:');
+    expect(allowed).toContain('最多 1 张');
+    const none = buildProactiveInstruction({ kind: 'greeting', currentHour: 15 }, 'afternoon');
+    expect(none).not.toContain('[PHOTO:');
+    expect(none).not.toContain('[STICKER:');
+  });
+
+  it('模型附了照片时带回一张卡片，正文不含标签', async () => {
+    reply('[MOOD: 摸鱼中]刚路过的晚霞[BURST]给你看看 [PHOTO: 天台上的橘色晚霞，手机随手拍] [STICKER: 比耶]');
+    const r = await generateProactiveMessage(
+      persona,
+      { kind: 'greeting', currentHour: 18, allowMedia: { photo: true, sticker: true } },
+      llm
+    );
+    expect(r.source).toBe('llm');
+    expect(r.mediaCards).toEqual([{ type: 'photo', caption: '天台上的橘色晚霞，手机随手拍' }]);
+    expect(r.content).not.toContain('[PHOTO');
+  });
+
+  it('只允许表情包时丢掉照片；只发表情包不配字', async () => {
+    reply('[PHOTO: 自拍] [STICKER: 叉腰得意]');
+    const r = await generateProactiveMessage(
+      persona,
+      { kind: 'greeting', currentHour: 15, allowMedia: { photo: false, sticker: true } },
+      llm
+    );
+    expect(r.mediaCards).toEqual([{ type: 'sticker', caption: '叉腰得意' }]);
+    expect(r.bursts).toEqual(['']);
+  });
+
+  it('没传 allowMedia 或冷战中时不带图', async () => {
+    reply('在干嘛 [PHOTO: 自拍]');
+    const plain = await generateProactiveMessage(persona, { kind: 'greeting', currentHour: 15 }, llm);
+    expect(plain.mediaCards).toEqual([]);
+    expect(plain.bursts).toEqual(['在干嘛']);
+
+    reply('哼 [STICKER: 生气]');
+    const sulking = {
+      ...persona,
+      emotionState: { ...persona.emotionState, sulking: { level: 3 } },
+    } as PersonaRecord;
+    const r = await generateProactiveMessage(
+      sulking,
+      { kind: 'greeting', currentHour: 15, allowMedia: { photo: true, sticker: true } },
+      llm
+    );
+    expect(r.mediaCards).toEqual([]);
+  });
+
+  it('离线话术不带图', async () => {
+    const r = await generateProactiveMessage(
+      persona,
+      { kind: 'greeting', allowMedia: { photo: true, sticker: true } },
+      { ...llm, canCall: false }
+    );
+    expect(r.mediaCards).toEqual([]);
+  });
+});
