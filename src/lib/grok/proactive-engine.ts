@@ -7,7 +7,7 @@
 import { buildSulkingDirective } from '@/lib/emotion/sulking';
 import { PROACTIVE_LINES } from '@/lib/grok/proactive-lines';
 import type { ProactiveLine, ProactiveSituation } from '@/lib/grok/proactive-types';
-import { parseStructuredModelOutput } from '@/lib/grok/stream-orchestrator';
+import { mediaOnlyBursts, parseStructuredModelOutput } from '@/lib/grok/stream-orchestrator';
 import { chatCompletion, LlmConfig } from '@/lib/llm/client';
 import { fingerprintFromPersonaMd } from '@/lib/persona/fingerprint';
 import { buildMindCognitiveDirective, resolvePersonaMind } from '@/lib/persona/mind';
@@ -16,6 +16,7 @@ import { buildTraitsBehaviorDirective, resolvePersonalityTraits } from '@/lib/pe
 import { PromptAssembler } from '@/lib/prompt-assembler';
 import {
   ConversationMessage,
+  MediaCard,
   PersonaEmotionSnapshot,
   PersonaMode,
   PersonaRecord,
@@ -33,6 +34,8 @@ export interface ProactiveGreetingResult {
   /** 'llm' 表示由模型按人设生成，'offline' 表示离线话术 */
   source: 'llm' | 'offline';
   modelUsed?: string;
+  /** 模型自己决定随消息发的照片 / 表情包（最多 1 张，还没生成，只有描述）；离线话术不带 */
+  mediaCards: MediaCard[];
 }
 
 export function getTimePeriodInfo(hour: number): {
@@ -63,7 +66,21 @@ export interface ProactiveRequest {
   recentMessages?: ConversationMessage[];
   /** 额外情境（如角色此刻在做什么、对方之前提过的事），每条一句 */
   extraContext?: string[];
+  /** 允许随消息附带的图片种类；不传则不提示、也不保留模型给的图片 */
+  allowMedia?: { photo?: boolean; sticker?: boolean };
   now?: Date;
+}
+
+/** 冷战（踩雷冷处理 Level 3）时不主动发照片和表情包 */
+export function resolveAllowedMedia(
+  persona: Pick<PersonaRecord, 'emotionState'>,
+  allow: ProactiveRequest['allowMedia']
+): { photo: boolean; sticker: boolean } {
+  const coldWar = (persona.emotionState?.sulking?.level ?? 0) >= 3;
+  return {
+    photo: !coldWar && Boolean(allow?.photo),
+    sticker: !coldWar && Boolean(allow?.sticker),
+  };
 }
 
 export function resolveProactiveSituation(req: ProactiveRequest): ProactiveSituation {
@@ -158,11 +175,16 @@ function buildOfflineResult(persona: PersonaRecord, req: ProactiveRequest): Proa
     timeContextLabel: getTimePeriodInfo(hour).label,
     situation,
     source: 'offline',
+    mediaCards: [],
   };
 }
 
 /** 给模型的情境说明 */
-export function buildProactiveInstruction(req: ProactiveRequest, situation: ProactiveSituation): string {
+export function buildProactiveInstruction(
+  req: ProactiveRequest,
+  situation: ProactiveSituation,
+  allowed: { photo: boolean; sticker: boolean } = { photo: false, sticker: false }
+): string {
   const hour = req.currentHour ?? (req.now || new Date()).getHours();
   const hours = Math.round(req.hoursSinceLastChat ?? 0);
   const topic = extractRecentTopic(req.recentMessages);
@@ -180,7 +202,30 @@ export function buildProactiveInstruction(req: ProactiveRequest, situation: Proa
     base[situation],
     ...(req.extraContext || []).filter(Boolean).map((c) => `- ${c}`),
     '要求：完全用你自己的性格和说话习惯；1~2 条短消息，用 [BURST] 分开；不要客服腔、不要「在吗」开头、不要输出 <thought>；可以在最前面加 [MOOD: 4~6 字心情]。',
+    ...buildMediaHint(allowed),
   ].join('\n');
+}
+
+function buildMediaHint(allowed: { photo: boolean; sticker: boolean }): string[] {
+  const options: string[] = [];
+  if (allowed.photo) {
+    options.push('想让 TA 看看你此刻手边的东西、所在的地方或你自己，就在末尾附 `[PHOTO: 包含人物、服装、姿势、环境与光线的完整画面描写]`，画面要和你此刻在做的事对得上');
+  }
+  if (allowed.sticker) {
+    options.push('想甩个表情时在末尾附 `[STICKER: 简短动作与情绪]`');
+  }
+  if (options.length === 0) return [];
+  return [
+    `可选：像真人一样随手分享一张图——${options.join('；或')}。最多 1 张，发不发由你按情境和心情决定，没有自然由头就只发文字。`,
+  ];
+}
+
+/** 只留允许的照片 / 表情包，最多 1 张，状态留给调用方决定 */
+function pickProactiveMedia(cards: MediaCard[], allowed: { photo: boolean; sticker: boolean }): MediaCard[] {
+  const card = cards.find(
+    (c) => (c.type === 'photo' && allowed.photo) || (c.type === 'sticker' && allowed.sticker)
+  );
+  return card ? [{ type: card.type, caption: card.caption }] : [];
 }
 
 /**
@@ -194,6 +239,7 @@ export async function generateProactiveMessage(
   const situation = resolveProactiveSituation(req);
   const offline = buildOfflineResult(persona, req);
   if (!llm?.canCall) return offline;
+  const allowed = resolveAllowedMedia(persona, req.allowMedia);
 
   try {
     const recent = (req.recentMessages || []).slice(-6);
@@ -227,13 +273,20 @@ export async function generateProactiveMessage(
       [
         { role: 'system', content: systemPrompt },
         ...recent.map((m) => ({ role: m.role, content: m.content })),
-        { role: 'user', content: buildProactiveInstruction(req, situation) },
+        { role: 'user', content: buildProactiveInstruction(req, situation, allowed) },
       ],
       { temperature: 0.85, timeoutMs: 20000 }
     );
     if (!raw.trim()) return offline;
     const parsed = parseStructuredModelOutput(raw);
-    const bursts = parsed.bursts.slice(0, 2);
+    const mediaCards = pickProactiveMedia(parsed.mediaCards, allowed);
+    // 只发了图没写字：照片配一句很短的话，表情包不配字
+    const bursts =
+      parsed.bursts.length > 0
+        ? parsed.bursts.slice(0, 2)
+        : mediaCards.length > 0
+          ? mediaOnlyBursts(mediaCards, `${persona.slug}:proactive:${raw.length}`)
+          : [];
     if (bursts.length === 0) return offline;
     const moodLabel = parsed.mood || offline.moodLabel;
     return {
@@ -246,6 +299,7 @@ export async function generateProactiveMessage(
       emotionState: applyEmotion(persona, 0.05, moodLabel),
       source: 'llm',
       modelUsed: llm.model,
+      mediaCards,
     };
   } catch {
     return offline;

@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { generateProactiveMessage } from '@/lib/grok/proactive-engine';
 import { resolveLlmConfig } from '@/lib/llm/client';
+import { enqueueNewMediaCards } from '@/lib/media/media-jobs';
 import { getPresenceState } from '@/lib/persona/daily-rhythm';
 import { getDueTopics, markAskedTopics } from '@/lib/persona/pending-topics';
+import { proactiveMediaAllowance, toPendingMediaCards } from '@/lib/proactive/proactive-media';
 import { storageRepo } from '@/lib/storage/repository';
 import { ConversationMessage } from '@/lib/storage/types';
 
@@ -75,9 +77,12 @@ export async function POST(request: Request) {
         nudgeCount,
         recentMessages: history,
         extraContext,
+        // 你不回时的追问只发文字，免得像在催你
+        allowMedia: idleFollowup ? undefined : proactiveMediaAllowance(settings),
       },
       llm
     );
+    const mediaCards = idleFollowup ? undefined : toPendingMediaCards(result.mediaCards, settings, llm.canCall);
 
     const message: ConversationMessage = {
       id: `msg_${Date.now()}_${idleFollowup ? 'idle' : 'proactive'}`,
@@ -90,6 +95,7 @@ export async function POST(request: Request) {
       intimacyChange: idleFollowup ? undefined : result.intimacyChange,
       isFollowup: idleFollowup ? true : undefined,
       modelUsed: result.source === 'llm' ? result.modelUsed : '离线演示',
+      ...(mediaCards ? { mediaCards } : {}),
     };
 
     if (persist !== false) {
@@ -98,6 +104,7 @@ export async function POST(request: Request) {
         await storageRepo.updateEmotionAndIntimacy(slug, result.emotionState, newIntimacy);
       }
       await storageRepo.appendMessages(slug, [message]);
+      if (mediaCards) void enqueueNewMediaCards({ slug, messages: [message] });
       // 主动消息里已经问到的事，标记为问过，之后不再重复追问
       if (dueTopics.length > 0) {
         await storageRepo.updateMemoryState(slug, (state) => ({
