@@ -22,8 +22,11 @@ export class PersonaManager {
   ): Promise<PersonaContext> {
     const cacheKey = `${userId}:${targetSlug}`;
 
-    if (this.activePersonas.has(cacheKey)) {
-      return this.activePersonas.get(cacheKey)!;
+    // 激活表以 userId 为 key：已经是当前角色时直接复用，保留内存中的情绪状态
+    const currentActive = this.activePersonas.get(userId);
+    if (currentActive?.slug === targetSlug) {
+      currentActive.lastActivity = new Date();
+      return currentActive;
     }
 
     let context: PersonaContext;
@@ -44,7 +47,6 @@ export class PersonaManager {
       };
     }
 
-    const currentActive = this.activePersonas.get(userId);
     if (currentActive) {
       this.releaseToPool(userId, currentActive);
     }

@@ -41,13 +41,24 @@ describe('PersonaManager', () => {
     expect(manager.getActivePersona('u1')).toBe(a);
   });
 
-  // 疑似问题：激活表写入时用 userId 作 key，查找时却用 `userId:slug`，“已激活直接返回”的分支永远命中不了。
-  // 结果是对同一角色重复切换会新建上下文（情绪状态被重置），旧上下文被塞进池里。应直接返回当前上下文。
-  it('对同一角色连续切换两次会得到新的上下文（现状）', async () => {
+  it('对同一角色连续切换两次复用当前上下文，情绪不被重置、不进池', async () => {
     const first = await manager.switchPersona('u1', 'a', 'A', MD);
+    first.emotionEngine.processEvent({ type: 'message', content: '太好了，谢谢你！', sender: 'user', timestamp: new Date() });
+    const moodBefore = first.emotionEngine.getCurrentState();
+
+    vi.advanceTimersByTime(MINUTE);
     const second = await manager.switchPersona('u1', 'a', 'A', MD);
-    expect(second).not.toBe(first);
-    expect(manager.getActivePersona('u1')).toBe(second);
+
+    expect(second).toBe(first);
+    expect(second.emotionEngine.getCurrentState()).toEqual(moodBefore);
+    expect(second.lastActivity.getTime()).toBe(Date.now());
+    expect(manager.getUserPersonas('u1')).toEqual(['a']);
+  });
+
+  it('不同用户切到同一 slug 时各自独立', async () => {
+    const mine = await manager.switchPersona('u1', 'a', 'A', MD);
+    const theirs = await manager.switchPersona('u2', 'a', 'A', MD);
+    expect(theirs).not.toBe(mine);
   });
 
   it('getUserPersonas 列出激活和池里的角色，不重复，用户之间互不影响', async () => {
