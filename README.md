@@ -32,6 +32,28 @@
 
 ![PAD 情绪状态机与人设调校面板](docs/images/persona-tuner.png)
 
+| PAD 情绪状态与亲密度面板 | 长期记忆库 (`memories.md`) 侧栏 |
+| --- | --- |
+| ![PAD 情绪状态与亲密度面板](docs/images/pad-emotion-panel.png) | ![长期记忆库侧栏](docs/images/long-term-memory-sidebar.png) |
+
+### 多角色切换与移动端适配
+
+| 多角色无缝切换（陈野） | 移动端窄屏工作台 (`390×844`) |
+| --- | --- |
+| ![多角色无缝切换](docs/images/multi-persona-switch.png) | ![移动端窄屏工作台](docs/images/mobile-workspace.png) |
+
+### 角色灵魂蒸馏、引力场广场与空状态
+
+| 5 阶段角色蒸馏引导 (`Persona Studio`) | 角色引力场广场 (`Persona Gallery`) | 空数据 / 筛选空状态 |
+| --- | --- | --- |
+| ![角色蒸馏引导](docs/images/onboarding-flow.png) | ![角色引力场广场](docs/images/persona-marketplace.png) | ![空状态兜底](docs/images/error-empty-state.png) |
+
+### 模型网关设置与价格表
+
+| 本地网关与模型切换舱 | API 模型价格表 |
+| --- | --- |
+| ![模型切换舱](docs/images/settings-model-switcher.png) | ![API 模型价格表](docs/images/models-pricing-list.png) |
+
 ## 快速开始
 
 ### 本地开发
