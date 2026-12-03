@@ -284,6 +284,16 @@ describe('审阅反馈回归', () => {
     }
   });
 
+  it('CSV 的 Type 10000 即使文案不像系统消息也标系统', () => {
+    const csv = [
+      'IsSender,StrContent,StrTime,NickName,Type',
+      '0,"随便一段提示",2024-03-01 10:00:00,阿紫,10000',
+    ].join('\n');
+    const result = parseChatLog(csv);
+    expect(result.messages).toHaveLength(1);
+    expect(result.messages[0].isSystem).toBe(true);
+  });
+
   it('抬头格式里，内容以「日期 时间」开头时仍属于上一条消息', () => {
     const text = [
       '2024-03-01 10:00:00 阿紫',
