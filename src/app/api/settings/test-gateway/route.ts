@@ -26,7 +26,7 @@ function classifyGatewayModels(models: string[]): {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const rawBaseUrl = String(body?.baseUrl || 'http://127.0.0.1:18630/v1').trim();
+    const rawBaseUrl = String(body?.baseUrl || 'http://127.0.0.1:8000/v1').trim();
     const baseUrl = rawBaseUrl.replace(/\/$/, '');
     let apiKey = String(body?.apiKey || '').trim();
     // 左下角「配置端口」只改地址，不经手密钥：用已保存的密钥（或环境变量）测试

@@ -27,8 +27,11 @@ const STATUS_STYLE: Record<GatewayStatus, { dot: string; label: string }> = {
   error: { dot: "bg-rose-500", label: "异常" },
 };
 
+/** 预设里的端口从默认地址推导，避免文案和默认值各改一半 */
+const LOCAL_GATEWAY_PORT = splitBaseUrl(LOCAL_GATEWAY_BASE_URL).port;
+
 const PRESETS: Array<{ label: string; url: string }> = [
-  { label: "本地网关 18630", url: LOCAL_GATEWAY_BASE_URL },
+  { label: `本地网关 ${LOCAL_GATEWAY_PORT}`, url: LOCAL_GATEWAY_BASE_URL },
   { label: "Ollama 11434", url: "http://localhost:11434/v1" },
 ];
 

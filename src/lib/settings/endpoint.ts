@@ -41,13 +41,19 @@ export function isValidPort(port: string): boolean {
   return n >= 1 && n <= 65535;
 }
 
+/** 当前默认的本地网关端口（从 LOCAL_GATEWAY_BASE_URL 推导，改默认地址时这里自动跟随） */
+const CURRENT_LOCAL_GATEWAY_PORT = splitBaseUrl(LOCAL_GATEWAY_BASE_URL).port;
+/** 旧默认端口：老用户的设置里可能还存着 18630，仍算本地网关，不能被识别成「自定义」 */
+const LEGACY_LOCAL_GATEWAY_PORT = '18630';
+
 /** 按地址推断服务商标签（只影响设置页里高亮哪个预设） */
 export function inferProvider(
   baseUrl: string
 ): 'local_gateway' | 'xai' | 'deepseek' | 'openai' | 'ollama' | 'custom' {
   const { host, port } = splitBaseUrl(baseUrl);
   const local = host === '127.0.0.1' || host === 'localhost' || host === '::1';
-  if (local && port === '18630') return 'local_gateway';
+  if (local && (port === CURRENT_LOCAL_GATEWAY_PORT || port === LEGACY_LOCAL_GATEWAY_PORT))
+    return 'local_gateway';
   if (local && port === '11434') return 'ollama';
   if (host === 'api.x.ai') return 'xai';
   if (host === 'api.deepseek.com') return 'deepseek';

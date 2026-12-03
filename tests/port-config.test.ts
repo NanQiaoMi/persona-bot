@@ -14,16 +14,22 @@ describe('网关地址拆分与拼回', () => {
     );
   });
   it('空值或乱写时回到默认本地网关', () => {
-    expect(splitBaseUrl('').port).toBe('18630');
+    expect(splitBaseUrl('').port).toBe('8000');
+    expect(splitBaseUrl('   ').port).toBe('8000');
+    expect(splitBaseUrl('http://').port).toBe('8000');
   });
   it('端口校验', () => {
     expect(isValidPort('')).toBe(true);
+    expect(isValidPort('8000')).toBe(true);
     expect(isValidPort('18630')).toBe(true);
     expect(isValidPort('0')).toBe(false);
     expect(isValidPort('70000')).toBe(false);
     expect(isValidPort('12a')).toBe(false);
   });
   it('按地址推断服务商', () => {
+    expect(inferProvider('http://127.0.0.1:8000/v1')).toBe('local_gateway');
+    expect(inferProvider('http://localhost:8000/v1')).toBe('local_gateway');
+    // 老用户设置里可能还存着 18630，不能因此被识别成「自定义」
     expect(inferProvider('http://127.0.0.1:18630/v1')).toBe('local_gateway');
     expect(inferProvider('http://localhost:11434/v1')).toBe('ollama');
     expect(inferProvider('http://192.168.1.5:8080/v1')).toBe('custom');
