@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { detectFormat, parseChatLog } from '@/lib/parsers';
+import { detectFormat, isSystemMessage, parseChatLog } from '@/lib/parsers';
 import { POST as parseRoute } from '@/app/api/persona/parse/route';
 
 const FIXTURES = path.join(process.cwd(), 'tests/fixtures/chatlogs');
@@ -15,7 +15,7 @@ describe('聊天记录格式识别与解析', () => {
   it.each([
     ['wechat-inline.txt', 'wechat-inline', 6],
     ['wechat-block.txt', 'wechat-block', 3],
-    ['wechat-csv.csv', 'wechat-csv', 4],
+    ['wechat-csv.csv', 'wechat-csv', 5],
     ['qq.txt', 'qq-txt', 2],
     ['imessage.txt', 'imessage-txt', 2],
     ['telegram.json', 'telegram-json', 2],
@@ -58,17 +58,25 @@ describe('聊天记录格式识别与解析', () => {
     expect(result.messages[1].hasTimestamp).toBe(true);
   });
 
-  it('CSV：按列名取内容、引号内换行、IsSender 与 Type 映射', () => {
+  it('CSV：单聊用 IsSender 区分双方，昵称列不当作发送人；Type 10000 是系统消息', () => {
     const result = parseChatLog(read('wechat-csv.csv'));
     expect(result.messages.map((message) => message.content)).toEqual([
       '今天去看展吗？',
       '去呀，几点？',
       '第一行\n第二行',
       '[图片]',
+      '你已添加了阿紫，现在可以开始聊天了。',
     ]);
-    expect(result.messages.map((message) => message.sender)).toEqual(['阿紫', '小明', '阿紫', '阿紫']);
-    expect(result.messages.map((message) => message.type)).toEqual(['text', 'text', 'text', 'image']);
+    // WeChatMsg 单聊 CSV 的 NickName 每行都是对方，IsSender=1 才是「我」
+    expect(result.messages.map((message) => message.sender)).toEqual(['阿紫', '我', '阿紫', '阿紫', '我']);
+    expect(result.messages.map((message) => message.type)).toEqual(['text', 'text', 'text', 'image', 'text']);
+
+    const systemMessages = result.messages.filter((message) => message.isSystem);
+    expect(systemMessages).toHaveLength(1);
+    expect(systemMessages[0].content).toContain('你已添加了阿紫');
+
     expect(result.participants.find((participant) => participant.name === '阿紫')?.count).toBe(3);
+    expect(result.participants.find((participant) => participant.name === '我')?.count).toBe(1);
   });
 
   it('QQ 导出：昵称后的 QQ 号 / 邮箱被去掉', () => {
@@ -255,5 +263,58 @@ describe('时间容错', () => {
     expect(result.messages).toHaveLength(2);
     expect(result.messages[1].hasTimestamp).toBe(false);
     expect(result.messages[1].timestamp.getTime()).toBe(result.messages[0].timestamp.getTime());
+  });
+});
+
+describe('审阅反馈回归', () => {
+  it('系统消息：带名字前缀的撤回/拍一拍能识别，正常聊天不被误伤', () => {
+    const cases: Array<[string, boolean]> = [
+      ['阿紫撤回了一条消息', true],
+      ['"小明" 拍了拍我', true],
+      ['阿紫拍了拍我的肩膀', true],
+      ['阿紫加入了群聊', true],
+      ['你邀请小明加入了群聊', true],
+      ['微信转账¥100.00', true],
+      ['转账给你了，记得收', false],
+      ['我们去加入了群聊吧', false],
+      ['今天天气不错', false],
+    ];
+    for (const [text, expected] of cases) {
+      expect(isSystemMessage(text), text).toBe(expected);
+    }
+  });
+
+  it('抬头格式里，内容以「日期 时间」开头时仍属于上一条消息', () => {
+    const text = [
+      '2024-03-01 10:00:00 阿紫',
+      '你好',
+      '2024-01-02 09:00 老地方见',
+    ].join('\n');
+    const result = parseChatLog(text);
+    expect(result.messages).toHaveLength(1);
+    expect(result.messages[0].content).toBe('你好\n2024-01-02 09:00 老地方见');
+  });
+
+  it('中文 12 小时制时间（下午/晚上）能解析', () => {
+    const inline = parseChatLog('2024-03-01 下午3:05 阿紫: 老地方见');
+    expect(inline.format).toBe('wechat-inline');
+    expect(inline.messages[0].timestamp).toEqual(new Date(2024, 2, 1, 15, 5));
+
+    const block = parseChatLog('2024-03-01 晚上8:30 阿紫\n到了');
+    expect(block.format).toBe('wechat-block');
+    expect(block.messages[0].timestamp).toEqual(new Date(2024, 2, 1, 20, 30));
+  });
+
+  it('损坏的 JSON 直接报未知格式，不把 {"messages" 当发送人', () => {
+    const result = parseChatLog('{"messages": [{"from": "阿紫", "text": "你好"');
+    expect(result.format).toBe('unknown');
+    expect(result.messages).toHaveLength(0);
+    expect(result.warnings[0]).toContain('JSON');
+  });
+
+  it('合法但不是聊天记录的 JSON 也不退回纯文本', () => {
+    const result = parseChatLog('{"foo": 1}', { filename: 'config.json' });
+    expect(result.format).toBe('unknown');
+    expect(result.messages).toHaveLength(0);
   });
 });

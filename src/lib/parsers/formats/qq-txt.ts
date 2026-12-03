@@ -7,7 +7,7 @@ import { detectMessageType, parseTimestamp } from './shared';
  * 也兼容抬头后面直接跟内容的单行写法（少见，但各家导出工具都略有差异）。
  */
 const HEADER =
-  /^(\d{4}[-/.]\d{1,2}[-/.]\d{1,2})[ T]+(\d{1,2}:\d{2}(?::\d{2})?)\s+(.+?)\s*(?:\((\d{4,12})\)|<([^>\s]+@[^>\s]+)>)\s*(?:[:：]\s*(.*))?$/;
+  /^(\d{4}[-/.]\d{1,2}[-/.]\d{1,2})[ T]+((?:凌晨|早上|上午|中午|下午|晚上)?\s*\d{1,2}[：:]\d{2}(?:[：:]\d{2})?)\s+(.+?)\s*(?:\((\d{4,12})\)|<([^>\s]+@[^>\s]+)>)\s*(?:[:：]\s*(.*))?$/;
 
 function looksLikeQqHeader(line: string): RegExpMatchArray | null {
   return line.match(HEADER);

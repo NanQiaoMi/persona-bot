@@ -112,16 +112,20 @@ export const wechatCsvParser: ChatFormatParser = {
         skipped += 1;
         continue;
       }
-      const isSelf = selfIndex !== -1 && ['1', 'true', 'yes'].includes((cells[selfIndex] || '').trim().toLowerCase());
+      const isSelf =
+        selfIndex !== -1 &&
+        ['1', 'true', 'yes'].includes((cells[selfIndex] || '').trim().toLowerCase());
       const rawSender = senderIndex !== -1 ? (cells[senderIndex] || '').trim() : '';
-      const sender = rawSender || (isSelf ? '我' : '对方');
-      const rawType = typeIndex !== -1 ? cells[typeIndex] : undefined;
+      // 单聊 CSV 的「昵称」列每行都是对方的名字，必须用「是否本人发送」区分双方
+      const sender = selfIndex !== -1 ? (isSelf ? '我' : rawSender || '对方') : rawSender || '对方';
+      const rawType = typeIndex !== -1 ? (cells[typeIndex] || '').trim() : '';
+      const isSystemType = rawType === '10000' || rawType === '10002';
       messages.push({
         sender,
         content,
         at: timeIndex !== -1 ? parseTimestamp(cells[timeIndex] || '') : null,
-        type: rawType !== undefined ? mapMessageType(rawType) : detectMessageType(content),
-        isSystem: isSystemMessage(content),
+        type: rawType ? mapMessageType(rawType) : detectMessageType(content),
+        isSystem: isSystemType || isSystemMessage(content),
       });
     }
 

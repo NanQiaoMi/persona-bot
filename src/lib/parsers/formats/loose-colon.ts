@@ -20,6 +20,8 @@ function looksLikeSender(raw: string): boolean {
   const sender = raw.trim();
   if (!sender) return false;
   if (/^\d+$/.test(sender)) return false;
+  // JSON / 代码片段不是昵称
+  if (/^[{\["']/.test(sender)) return false;
   if (/[\u4e00-\u9fffA-Za-z]/.test(sender) === false) return false;
   if (NOISE_LINES.some((pattern) => pattern.test(sender))) return false;
   return true;

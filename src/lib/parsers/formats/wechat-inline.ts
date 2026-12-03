@@ -4,7 +4,7 @@ import { detectMessageType, parseTimestamp } from './shared';
 
 /** 2024-01-01 12:00(:00) 昵称: 内容（微信「逐条一行」导出、手抄记录） */
 const HEADER =
-  /^(\d{4}[-/.]\d{1,2}[-/.]\d{1,2})[ T]+(\d{1,2}:\d{2}(?::\d{2})?)\s+(.{1,40}?)\s*[:：]\s*(.*)$/;
+  /^(\d{4}[-/.]\d{1,2}[-/.]\d{1,2})[ T]+((?:凌晨|早上|上午|中午|下午|晚上)?\s*\d{1,2}[：:]\d{2}(?:[：:]\d{2})?)\s+(.{1,40}?)\s*[:：]\s*(.*)$/;
 
 export const wechatInlineParser: ChatFormatParser = {
   format: 'wechat-inline',

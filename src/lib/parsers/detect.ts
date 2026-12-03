@@ -63,6 +63,20 @@ export function detectFormat(text: string, filename?: string): FormatDetection {
     };
   }
 
+  // JSON 文件坏了或不是聊天记录时，不要退回纯文本把 {"messages" 当成发送人
+  const trimmed = normalized.trim();
+  const looksLikeJson =
+    /^\{/.test(trimmed) ||
+    /^\[\s*[{"\d-]/.test(trimmed) ||
+    Boolean(filename?.toLowerCase().endsWith('.json') && /^[\[{]/.test(trimmed));
+  if (looksLikeJson) {
+    return {
+      format: 'unknown',
+      confidence: 0,
+      reason: 'JSON 解析失败或不是聊天记录，请确认文件完整',
+    };
+  }
+
   const loose = looseColonParser.parse(normalized);
   if (loose.messages.length > 0) {
     return {

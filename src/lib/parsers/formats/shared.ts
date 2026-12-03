@@ -27,14 +27,27 @@ export function parseTimestamp(raw: string): number | null {
   if (/^\d{10}$/.test(text)) return Number(text) * 1000;
   if (/^\d{13}$/.test(text)) return Number(text);
 
-  const normalized = text
+  let normalized = text
     .replace(/年|月/g, '-')
     .replace(/日/g, ' ')
     .replace(/时/g, ':')
     .replace(/分/g, '')
     .replace(/秒/g, '')
+    .replace(/：/g, ':')
     .replace(/\s+/g, ' ')
     .trim();
+
+  // 中文 12 小时制：下午3:05 / 晚上8:30 / 凌晨12:10
+  normalized = normalized.replace(
+    /(凌晨|早上|上午|中午|下午|晚上)\s*(\d{1,2}):(\d{2})(?::(\d{2}))?/g,
+    (_match, period: string, hourText: string, minute: string, second?: string) => {
+      let hour = Number(hourText);
+      if ((period === '下午' || period === '晚上') && hour < 12) hour += 12;
+      if ((period === '凌晨' || period === '早上' || period === '上午') && hour === 12) hour = 0;
+      if (period === '中午' && hour < 11) hour += 12;
+      return `${String(hour).padStart(2, '0')}:${minute}${second ? `:${second}` : ''}`;
+    }
+  );
 
   // ISO 带时区（2024-03-01T10:00:00+08:00 / ...Z）必须交给 Date.parse，不能按本地时间拆
   if (/^\d{4}-\d{2}-\d{2}T/.test(text)) {

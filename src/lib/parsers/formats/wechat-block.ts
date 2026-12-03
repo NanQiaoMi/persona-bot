@@ -4,26 +4,39 @@ import { detectMessageType, parseTimestamp } from './shared';
 
 /** 抬头一行「2024-01-01 12:00:00 昵称」，下一行起为内容（WeChatMsg / 留痕 TXT） */
 const TIME_FIRST =
-  /^(\d{4}[-/.]\d{1,2}[-/.]\d{1,2})[ T]+(\d{1,2}:\d{2}(?::\d{2})?)\s+(.{1,40})$/;
+  /^(\d{4}[-/.]\d{1,2}[-/.]\d{1,2})[ T]+((?:凌晨|早上|上午|中午|下午|晚上)?\s*\d{1,2}[：:]\d{2}(?:[：:]\d{2})?)\s+(.{1,40})$/;
 /** 少数工具写成「昵称 2024-01-01 12:00:00」 */
 const NAME_FIRST =
-  /^(.{1,40}?)\s+(\d{4}[-/.]\d{1,2}[-/.]\d{1,2})[ T]+(\d{1,2}:\d{2}(?::\d{2})?)$/;
+  /^(.{1,40}?)\s+(\d{4}[-/.]\d{1,2}[-/.]\d{1,2})[ T]+((?:凌晨|早上|上午|中午|下午|晚上)?\s*\d{1,2}[：:]\d{2}(?:[：:]\d{2})?)$/;
 
-export function matchWechatBlockHeader(
-  line: string
-): { sender: string; at: number | null } | null {
+interface BlockHeader {
+  sender: string;
+  at: number | null;
+  /** 抬头带秒（WeChatMsg 的典型写法），用来区分「内容恰好以日期时间开头」 */
+  hasSeconds: boolean;
+}
+
+export function matchWechatBlockHeader(line: string): BlockHeader | null {
   const timeFirst = line.match(TIME_FIRST);
   if (timeFirst) {
     const sender = timeFirst[3].trim();
     // 带冒号的其实是「时间 昵称: 内容」的单行格式，交给 wechat-inline
     if (!sender || /[:：]/.test(sender)) return null;
-    return { sender, at: parseTimestamp(`${timeFirst[1]} ${timeFirst[2]}`) };
+    return {
+      sender,
+      at: parseTimestamp(`${timeFirst[1]} ${timeFirst[2]}`),
+      hasSeconds: (timeFirst[2].match(/[:：]/g) || []).length >= 2,
+    };
   }
   const nameFirst = line.match(NAME_FIRST);
   if (nameFirst) {
     const sender = nameFirst[1].trim();
     if (!sender || /[:：]/.test(sender)) return null;
-    return { sender, at: parseTimestamp(`${nameFirst[2]} ${nameFirst[3]}`) };
+    return {
+      sender,
+      at: parseTimestamp(`${nameFirst[2]} ${nameFirst[3]}`),
+      hasSeconds: (nameFirst[3].match(/[:：]/g) || []).length >= 2,
+    };
   }
   return null;
 }
@@ -58,22 +71,33 @@ export const wechatBlockParser: ChatFormatParser = {
     const warnings: string[] = [];
     let skipped = 0;
     let current: DraftMessage | null = null;
+    const knownSenders = new Set<string>();
 
     for (const rawLine of text.split('\n')) {
       const line = rawLine.trim();
       if (!line) continue;
       const header = matchWechatBlockHeader(line);
       if (header) {
-        current = {
-          sender: header.sender,
-          content: '',
-          at: header.at,
-          type: 'text',
-          isSystem: false,
-          raw: line,
-        };
-        messages.push(current);
-        continue;
+        // 内容行也可能以「日期 时间」开头（如「2024-01-02 09:00 老地方见」）：
+        // 只有在没有上一条、上一条还没内容、发送人是熟面孔、或者抬头带秒时才认作新消息。
+        const canStartNew =
+          !current ||
+          !current.content.trim() ||
+          knownSenders.has(header.sender) ||
+          header.hasSeconds;
+        if (canStartNew) {
+          knownSenders.add(header.sender);
+          current = {
+            sender: header.sender,
+            content: '',
+            at: header.at,
+            type: 'text',
+            isSystem: false,
+            raw: line,
+          };
+          messages.push(current);
+          continue;
+        }
       }
       if (!current) {
         skipped += 1;
