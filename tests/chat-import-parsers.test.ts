@@ -295,6 +295,17 @@ describe('审阅反馈回归', () => {
     expect(result.messages[0].content).toBe('你好\n2024-01-02 09:00 老地方见');
   });
 
+  it('内容以带秒的日期开头、但时间早于上一条时，也不会被当成新消息', () => {
+    const text = [
+      '2024-03-01 10:00:00 阿紫',
+      '你好',
+      '2024-01-02 09:00:00 老地方见',
+    ].join('\n');
+    const result = parseChatLog(text, { forceFormat: 'wechat-block' });
+    expect(result.messages).toHaveLength(1);
+    expect(result.messages[0].content).toBe('你好\n2024-01-02 09:00:00 老地方见');
+  });
+
   it('中文 12 小时制时间（下午/晚上）能解析', () => {
     const inline = parseChatLog('2024-03-01 下午3:05 阿紫: 老地方见');
     expect(inline.format).toBe('wechat-inline');

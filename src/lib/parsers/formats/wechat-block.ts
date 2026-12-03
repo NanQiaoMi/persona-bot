@@ -80,11 +80,12 @@ export const wechatBlockParser: ChatFormatParser = {
       if (header) {
         // 内容行也可能以「日期 时间」开头（如「2024-01-02 09:00 老地方见」）：
         // 只有在没有上一条、上一条还没内容、发送人是熟面孔、或者抬头带秒时才认作新消息。
+        const timeLooksNew =
+          !current || current.at === null || header.at === null || header.at >= current.at;
         const canStartNew =
           !current ||
           !current.content.trim() ||
-          knownSenders.has(header.sender) ||
-          header.hasSeconds;
+          (timeLooksNew && (knownSenders.has(header.sender) || header.hasSeconds));
         if (canStartNew) {
           knownSenders.add(header.sender);
           current = {
