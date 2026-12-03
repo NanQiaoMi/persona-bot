@@ -86,7 +86,7 @@ describe('Moments cover generation', () => {
   it('generates a 1536x1024 cover, persists it, and reuses it without force', async () => {
     await savePersonaWithCoverSeed('cover-success');
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      expect(String(input)).toBe('http://127.0.0.1:18630/v1/images/generations');
+      expect(String(input)).toBe('http://127.0.0.1:8000/v1/images/generations');
       const body = JSON.parse(String(init?.body));
       expect(body.size).toBe('1536x1024');
       return new Response(JSON.stringify({ data: [{ b64_json: TINY_PNG_B64 }] }), {
@@ -141,7 +141,7 @@ describe('Moments cover generation', () => {
     await savePersonaWithCoverSeed('cover-reference', refUrl);
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      expect(String(input)).toBe('http://127.0.0.1:18630/v1/images/edits');
+      expect(String(input)).toBe('http://127.0.0.1:8000/v1/images/edits');
       const form = init?.body as FormData;
       expect(form.get('size')).toBe('1536x1024');
       expect(String(form.get('prompt'))).toContain('EXACT same person');

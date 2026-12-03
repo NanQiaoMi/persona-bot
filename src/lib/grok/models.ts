@@ -1,4 +1,4 @@
-export const LOCAL_GATEWAY_BASE_URL = 'http://127.0.0.1:18630/v1';
+export const LOCAL_GATEWAY_BASE_URL = 'http://127.0.0.1:8000/v1';
 
 export const LOCAL_CHAT_MODELS = ['gpt-5.6', 'auto'] as const;
 

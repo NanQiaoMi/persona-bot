@@ -58,7 +58,7 @@ const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 
 export const DEFAULT_RUNTIME_SETTINGS: RuntimeSettings = {
   llmProvider: 'local_gateway',
-  llmBaseUrl: process.env.LLM_BASE_URL || 'http://127.0.0.1:18630/v1',
+  llmBaseUrl: process.env.LLM_BASE_URL || 'http://127.0.0.1:8000/v1',
   llmApiKey: '',
   llmModel: process.env.LLM_MODEL || 'gpt-5.6',
   imageModel: process.env.IMAGE_MODEL || 'gpt-image-2.6',

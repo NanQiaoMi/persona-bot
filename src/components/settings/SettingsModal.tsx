@@ -6,6 +6,7 @@ import {
   LOCAL_GATEWAY_BASE_URL,
   LOCAL_IMAGE_MODELS,
 } from "@/lib/grok/models";
+import { inferProvider } from "@/lib/settings/endpoint";
 import { RuntimeSettings, SearchResultItem } from "@/lib/storage/types";
 
 interface SettingsModalProps {
@@ -243,7 +244,7 @@ export default function SettingsModal({
 
   const isLocalPreset =
     form.llmProvider === "local_gateway" ||
-    form.llmBaseUrl.includes("127.0.0.1:18630");
+    inferProvider(form.llmBaseUrl) === "local_gateway";
 
   const displayedChatModels =
     liveChatModels.length > 0
