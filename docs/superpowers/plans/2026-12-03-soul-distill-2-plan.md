@@ -283,7 +283,7 @@ interface PersonaCorpus {
 - [ ] 字段：新字段过了白名单与 merge 保留
 
 ## 进度
-- [ ] PR-0 
+- [x] PR-0 https://github.com/NanQiaoMi/persona-bot/pull/97
 - [ ] PR-1 
 - [ ] PR-2 
 - [ ] PR-3 
