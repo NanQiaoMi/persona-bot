@@ -28,6 +28,10 @@ export interface StyleFingerprint {
   catchphrases: string[];
   /** 典型原话（最多 6 句） */
   sampleQuotes: string[];
+  /** 每次接话平均连发几条（只有从聊天记录蒸馏时才有） */
+  avgBubblesPerTurn?: number;
+  /** 0~23 点各时段的发言条数（只有从聊天记录蒸馏时才有） */
+  activeHours?: number[];
 }
 
 export const DEFAULT_YOUNG_ADULT_FINGERPRINT: StyleFingerprint = {

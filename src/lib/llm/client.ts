@@ -70,7 +70,7 @@ export function buildLlmHeaders(apiKey: string): Record<string, string> {
 export async function chatCompletion(
   config: LlmConfig,
   messages: ChatMessage[],
-  options: { temperature?: number; timeoutMs?: number; maxTokens?: number } = {}
+  options: { temperature?: number; timeoutMs?: number; maxTokens?: number; signal?: AbortSignal } = {}
 ): Promise<string> {
   const payload: Record<string, unknown> = {
     model: config.model,
@@ -85,7 +85,9 @@ export async function chatCompletion(
     method: 'POST',
     headers: buildLlmHeaders(config.apiKey),
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(options.timeoutMs ?? 30000),
+    signal: options.signal
+      ? AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs ?? 30000)])
+      : AbortSignal.timeout(options.timeoutMs ?? 30000),
   });
   if (!res.ok) throw new Error(`LLM HTTP ${res.status}`);
   const json = await res.json();

@@ -47,6 +47,8 @@ export async function POST(request: Request) {
       slug: result.persona.slug,
       persona: result.persona,
       stages: result.stages,
+      stageLog: result.stageLog,
+      warnings: result.warnings,
       chatStats: result.chatStats,
     });
   } catch (error) {
