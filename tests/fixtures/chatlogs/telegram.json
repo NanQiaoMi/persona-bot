@@ -1,0 +1,31 @@
+{
+  "name": "看展小分队",
+  "type": "private_supergroup",
+  "messages": [
+    {
+      "id": 1,
+      "type": "message",
+      "date": 1709258400,
+      "from": "阿紫",
+      "text": "今天去看展吗？"
+    },
+    {
+      "id": 2,
+      "type": "message",
+      "date": 1709258520,
+      "from": "小明",
+      "text": [
+        { "type": "link", "text": "去呀" },
+        { "type": "link", "text": "，几点？" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "service",
+      "date": 1709258600,
+      "actor": "阿紫",
+      "action": "join_group_by_link",
+      "text": ""
+    }
+  ]
+}

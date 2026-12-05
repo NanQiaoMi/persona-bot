@@ -1,5 +1,5 @@
 import { extractPersonalityTags, uniqueSlug } from '@/lib/persona/basic-tags';
-import { WeChatParser } from '@/lib/parsers/wechat';
+import { parseChatLog } from '@/lib/parsers';
 import {
   MEMORIES_ANALYZER_PROMPT,
   MEMORIES_BUILDER_PROMPT,
@@ -89,32 +89,9 @@ export function analyzeChatLogCorpus(content: string, targetName: string): {
     };
   }
 
-  const parser = new WeChatParser();
-  const parsed = parser.parse(content, targetName);
-
-  const messages = parsed.messages;
-  const participants = new Set<string>(parsed.metadata.participants);
-
-  // Fallback for loose "昵称: 内容" or JSON lines if standard timestamp regex matched 0 messages
-  if (messages.length === 0) {
-    const lines = content.split('\n').map((l) => l.trim()).filter(Boolean);
-    for (let i = 0; i < lines.length; i++) {
-      const m = lines[i].match(/^([^:：]{1,20})[:：]\s*(.+)$/);
-      if (m) {
-        const sender = m[1].trim();
-        const text = m[2].trim();
-        participants.add(sender);
-        messages.push({
-          id: `raw_${i}`,
-          sender,
-          content: text,
-          timestamp: new Date(),
-          type: 'text',
-          isFromTarget: sender === targetName || sender.includes(targetName),
-        });
-      }
-    }
-  }
+  const parsed = parseChatLog(content);
+  const messages = parsed.messages.filter((message) => !message.isSystem);
+  const participants = new Set<string>(parsed.participants.map((participant) => participant.name));
 
   const targetMsgs = messages.filter(
     (m) => m.type === 'text' && (m.isFromTarget || m.sender.includes(targetName))
