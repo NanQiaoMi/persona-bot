@@ -71,7 +71,23 @@ export const wechatBlockParser: ChatFormatParser = {
     const warnings: string[] = [];
     let skipped = 0;
     let current: DraftMessage | null = null;
+    /** 当前这条消息的抬头是否第一次引入了这个发送人（并回正文时要撤销） */
+    let currentIntroducedSender = false;
     const knownSenders = new Set<string>();
+
+    // 「看着像抬头、后面却没有内容」且「发送人」从没出现过的行，其实是上一条消息的正文
+    // （如「2024-01-02 09:00 老地方见」）：不管时间早晚，都并回上一条，而不是当作空消息丢掉。
+    // 熟面孔的空消息（如只导出了抬头的图片）仍按原样跳过，避免把真抬头拼进别人的话里。
+    const foldEmptyIntoPrevious = () => {
+      if (!current || current.content.trim() || messages.length < 2 || !currentIntroducedSender) return;
+      const previous = messages[messages.length - 2];
+      messages.pop();
+      knownSenders.delete(current.sender);
+      previous.content = previous.content ? `${previous.content}\n${current.raw}` : current.raw || '';
+      previous.type = detectMessageType(previous.content);
+      current = previous;
+      currentIntroducedSender = false;
+    };
 
     for (const rawLine of text.split('\n')) {
       const line = rawLine.trim();
@@ -87,6 +103,8 @@ export const wechatBlockParser: ChatFormatParser = {
           !current.content.trim() ||
           (timeLooksNew && (knownSenders.has(header.sender) || header.hasSeconds));
         if (canStartNew) {
+          foldEmptyIntoPrevious();
+          currentIntroducedSender = !knownSenders.has(header.sender);
           knownSenders.add(header.sender);
           current = {
             sender: header.sender,
@@ -109,6 +127,7 @@ export const wechatBlockParser: ChatFormatParser = {
       current.isSystem = current.isSystem || isSystemMessage(line);
     }
 
+    foldEmptyIntoPrevious();
     const withContent = messages.filter((message) => message.content.trim().length > 0);
     const emptyCount = messages.length - withContent.length;
     if (emptyCount > 0) warnings.push(`有 ${emptyCount} 条消息没有内容已跳过`);

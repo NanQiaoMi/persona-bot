@@ -4,7 +4,7 @@ import { detectMessageType, mapMessageType, parseTimestamp } from './shared';
 
 /**
  * WeChatMsg / 留痕 的 CSV 导出：列名大小写不敏感，按列名找列。
- * 常见列：IsSender, StrContent, StrTime, NickName（或 Sender）, Type
+ * 常见列：IsSender, StrContent, StrTime, NickName, Sender（群聊里的发言人）, Type
  */
 
 function parseCsvRows(text: string): string[][] {
@@ -58,7 +58,12 @@ function normalizeHeader(value: string): string {
 
 const TIME_KEYS = ['strtime', 'time', 'msgtime', 'createtime', 'createdat', 'timestamp', 'date'];
 const CONTENT_KEYS = ['strcontent', 'content', 'message', 'msg', 'text'];
-const SENDER_KEYS = ['nickname', 'sender', 'name', 'from', 'talker', 'username'];
+/**
+ * 「说话的人」列优先：群聊导出里 NickName 每行都是群名，Sender 才是真正发言的人。
+ * 单聊里 Sender 可能为空，这时再退回昵称类列。
+ */
+const SPEAKER_KEYS = ['sender', 'from', 'speaker'];
+const NAME_KEYS = ['nickname', 'name', 'username', 'remark', 'talker'];
 const TYPE_KEYS = ['type', 'msgtype'];
 const SELF_KEYS = ['issender', 'isself', 'issend', 'isfromme'];
 
@@ -96,7 +101,8 @@ export const wechatCsvParser: ChatFormatParser = {
     const headers = rows[0].map(normalizeHeader);
     const timeIndex = findColumn(headers, TIME_KEYS);
     const contentIndex = findColumn(headers, CONTENT_KEYS);
-    const senderIndex = findColumn(headers, SENDER_KEYS);
+    const speakerIndex = findColumn(headers, SPEAKER_KEYS);
+    const nameIndex = findColumn(headers, NAME_KEYS);
     const typeIndex = findColumn(headers, TYPE_KEYS);
     const selfIndex = findColumn(headers, SELF_KEYS);
 
@@ -115,7 +121,8 @@ export const wechatCsvParser: ChatFormatParser = {
       const isSelf =
         selfIndex !== -1 &&
         ['1', 'true', 'yes'].includes((cells[selfIndex] || '').trim().toLowerCase());
-      const rawSender = senderIndex !== -1 ? (cells[senderIndex] || '').trim() : '';
+      const speaker = speakerIndex !== -1 ? (cells[speakerIndex] || '').trim() : '';
+      const rawSender = speaker || (nameIndex !== -1 ? (cells[nameIndex] || '').trim() : '');
       // 单聊 CSV 的「昵称」列每行都是对方的名字，必须用「是否本人发送」区分双方
       const sender = selfIndex !== -1 ? (isSelf ? '我' : rawSender || '对方') : rawSender || '对方';
       const rawType = typeIndex !== -1 ? (cells[typeIndex] || '').trim() : '';

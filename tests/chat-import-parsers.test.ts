@@ -316,6 +316,66 @@ describe('审阅反馈回归', () => {
     expect(result.messages[0].content).toBe('你好\n2024-01-02 09:00:00 老地方见');
   });
 
+  it('抬头后紧跟下一个抬头、自己没内容时，并回上一条正文（时间更晚也一样）', () => {
+    const text = [
+      '2024-03-01 10:00:00 阿紫',
+      '明天见面地点：',
+      '2024-03-02 09:00:00 老地方见',
+      '2024-03-01 10:05:00 小明',
+      '好',
+    ].join('\n');
+    const result = parseChatLog(text, { forceFormat: 'wechat-block' });
+    expect(result.messages.map((message) => message.sender)).toEqual(['阿紫', '小明']);
+    expect(result.messages[0].content).toBe('明天见面地点：\n2024-03-02 09:00:00 老地方见');
+    expect(result.participants.map((participant) => participant.name)).not.toContain('老地方见');
+    expect(result.warnings.join('')).not.toContain('没有内容');
+  });
+
+  it('文末的空抬头（发送人没出现过）也并回上一条', () => {
+    const text = ['2024-03-01 10:00:00 阿紫', '记一下', '2024-03-05 18:00:00 交房租'].join('\n');
+    const result = parseChatLog(text, { forceFormat: 'wechat-block' });
+    expect(result.messages).toHaveLength(1);
+    expect(result.messages[0].content).toBe('记一下\n2024-03-05 18:00:00 交房租');
+  });
+
+  it('熟面孔的空消息仍然跳过，不会拼进别人的话里', () => {
+    const text = [
+      '2024-03-01 10:00:00 阿紫',
+      '在吗',
+      '2024-03-01 10:01:00 小明',
+      '在',
+      '2024-03-01 10:02:00 阿紫',
+      '2024-03-01 10:03:00 小明',
+      '怎么了',
+    ].join('\n');
+    const result = parseChatLog(text, { forceFormat: 'wechat-block' });
+    expect(result.messages.map((message) => message.content)).toEqual(['在吗', '在', '怎么了']);
+    expect(result.warnings.join('')).toContain('1 条消息没有内容');
+  });
+
+  it('群聊 CSV：NickName 是群名时以 Sender 列为发言人，IsSender=1 仍是「我」', () => {
+    const csv = [
+      'IsSender,StrContent,StrTime,NickName,Sender,Type',
+      '0,"周末爬山吗",2024-03-01 10:00:00,周末搭子群,阿紫,1',
+      '0,"我去",2024-03-01 10:01:00,周末搭子群,老王,1',
+      '1,"算我一个",2024-03-01 10:02:00,周末搭子群,,1',
+      '0,"几点集合",2024-03-01 10:03:00,周末搭子群,阿紫,1',
+    ].join('\n');
+    const result = parseChatLog(csv);
+    expect(result.messages.map((message) => message.sender)).toEqual(['阿紫', '老王', '我', '阿紫']);
+    expect(result.participants.map((participant) => participant.name)).not.toContain('周末搭子群');
+  });
+
+  it('CSV 的 Sender 列某行为空时退回 NickName', () => {
+    const csv = [
+      'IsSender,StrContent,StrTime,NickName,Sender,Type',
+      '0,"你好",2024-03-01 10:00:00,阿紫,,1',
+      '1,"你好呀",2024-03-01 10:01:00,阿紫,,1',
+    ].join('\n');
+    const result = parseChatLog(csv);
+    expect(result.messages.map((message) => message.sender)).toEqual(['阿紫', '我']);
+  });
+
   it('中文 12 小时制时间（下午/晚上）能解析', () => {
     const inline = parseChatLog('2024-03-01 下午3:05 阿紫: 老地方见');
     expect(inline.format).toBe('wechat-inline');
