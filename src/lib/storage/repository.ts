@@ -207,6 +207,14 @@ export class UnifiedStorageRepository {
     return path.join(this.baseDir, sanitizeSlug(slug));
   }
 
+  /**
+   * 原始聊天语料包的本地路径（exes/{slug}/corpus.json）。
+   * 语料只存本机：不进灵魂包导出、不进快照、不进 MongoDB。
+   */
+  getCorpusPath(slug: string): string {
+    return path.join(this.getPersonaDir(slug), 'corpus.json');
+  }
+
   private getSnapshotsDir(slug: string): string {
     return path.join(this.getPersonaDir(slug), 'snapshots');
   }
