@@ -289,4 +289,4 @@ interface PersonaCorpus {
 - [x] PR-3 https://github.com/NanQiaoMi/persona-bot/pull/100
 - [x] PR-4 https://github.com/NanQiaoMi/persona-bot/pull/102
 - [x] PR-5 https://github.com/NanQiaoMi/persona-bot/pull/101
-- [ ] PR-6 
+- [x] PR-6 https://github.com/NanQiaoMi/persona-bot/pull/103

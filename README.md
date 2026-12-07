@@ -1,16 +1,15 @@
-# PersonaBot
+# PersonaBot v2.0 (Grok Edition)
 
-基于 Next.js 的拟人化 AI 聊天机器人平台，支持从聊天记录中蒸馏出人物 Persona，生成像真人一样说话的 AI。
+基于 **Next.js 16 + React 19 + 纯 TypeScript** 的沉浸式拟人 AI 对话工作台。将**真实聊天记录蒸馏人物灵魂（五层人格 + 共同记忆）**与 **Grok 式实时全能大脑（DeepSearch 实时联网、Think 内心潜台词、多档人格尺度、PAD 情绪与 6 原型脾气状态机、主动破冰与群聊）**融为一体，**零配置开箱即用**。
 
-## 功能特性
+## 核心特性
 
-- 🎭 **Persona 创建** - 从聊天记录中蒸馏出人物性格
-- 💬 **拟人对话** - 基于 Persona 进行真实对话
-- ❤️ **情感引擎** - 支持情感状态跟踪和演进
-- 👥 **多角色切换** - 支持创建和切换多个 Persona
-- 🔐 **用户系统** - 邀请码注册、JWT 认证
-- 📱 **微信风格 UI** - 熟悉的聊天界面
-- 🐳 **Docker 部署** - 一键部署
+- **零配置本地优先**：无需数据库或外部 Python 环境，默认以 `exes/` + `.data/` 本地结构化文件持久化；内置标杆角色自动初始化，未配置模型密钥时自动走离线规则兜底。
+- **9 种聊天记录解析与三步灵魂蒸馏**：支持微信（留痕/WeChatMsg TXT/CSV、单行 TXT）、QQ TXT、iMessage TXT、Telegram JSON、通用 JSON、HTML 与纯文本「昵称: 内容」；自动识别格式与说话人，通过 SSE 实时推送蒸馏进度并支持随时中止。
+- **语料包与增量追加**：规则先压缩为本地专属语料包（`exes/{slug}/corpus.json`，**仅存本机，不上传、不进日志**），共同记忆按时间分段 map-reduce 抽取并校验出处；支持对已有角色追加新聊天记录（自动建快照、去重合并、仅对新增片段抽记忆、随时一键回滚或删除本地原始语料）。
+- **Grok 式三栏工作台**：左栏角色切换与群聊、中栏 SSE 分段流式对话（可折叠「🌐 联网轨迹 + 💭 内心潜台词」、多条短消息连发 `[BURST]`、情境自拍与表情包）、右栏情绪雷达、7 维性格/脾气调音台、`memories.md` 记忆库与历史快照回滚。
+- **多模型网关与实时联网**：默认适配本地网关（`http://127.0.0.1:8000/v1`，兼容旧端口 `18630`）与 OpenAI / xAI Grok / DeepSeek 兼容接口；内置免 Key 实时搜索 + Tavily/Serper 双擎自适应。
+- **纯规则自动化评测**：内置人格还原度与去 AI 味评测（`eval:persona`、`eval:persona:live`、`eval:distill`），不调用裁判模型即可稳定回归。
 
 ## 界面预览
 
@@ -56,125 +55,92 @@
 
 ## 快速开始
 
-### 本地开发
+### 本地开发（零配置开箱即用）
 
 ```bash
-# 安装依赖
 npm install
-
-# 配置环境变量
-cp .env.example .env.local
-# 编辑 .env.local 填入你的配置
-
-# 启动开发数据库
-npm run docker:dev
-
-# 启动开发服务器
 npm run dev
 ```
 
-访问 http://localhost:3000
+打开 [http://localhost:3000](http://localhost:3000) 即可使用。若本机未启动模型网关也未填写 API Key，对话与蒸馏均会自动走离线规则兜底；你可以在工作台左下角「设置」中可视化切换本地网关或云端模型。
 
-### Docker 部署
+### 环境变量（全部可选）
 
-```bash
-# 配置环境变量
-cp .env.example .env
-# 编辑 .env 填入你的配置
-
-# 启动服务
-docker compose up -d
-
-# 查看日志
-docker compose logs -f app
-```
-
-## 环境变量
+也可通过 `.env.local` 注入配置（无 `.env.local` 时照常运行）：
 
 | 变量名 | 说明 | 默认值 |
-|--------|------|--------|
-| `MONGODB_URI` | MongoDB 连接字符串 | `mongodb://localhost:27017/personabot` |
-| `JWT_SECRET` | JWT 签名密钥 | 必须设置 |
-| `ENCRYPTION_KEY` | 加密密钥 | 必须设置 |
-| `LLM_API_KEY` | LLM API 密钥 | 必须设置 |
-| `LLM_BASE_URL` | LLM API 地址 | `https://api.openai.com/v1` |
-| `LLM_MODEL` | 使用的模型 | `gpt-4-turbo` |
+|---|---|---|
+| `LLM_BASE_URL` | OpenAI / Grok / DeepSeek 兼容接口或本地网关地址 | `http://127.0.0.1:8000/v1` |
+| `LLM_API_KEY` | 模型 API 密钥（本地网关可留空） | 空（离线兜底） |
+| `LLM_MODEL` | 默认对话模型 | `gpt-5.6` |
+| `PERSONABOT_DATA_ROOT` | 自定义本地数据根目录（覆盖 `exes/` 与 `.data/` 位置） | 项目根目录 |
+| `MONGODB_URI` | 可选 MongoDB 连接串，配置后启用数据库适配 | 空（纯本地存储） |
+| `TAVILY_API_KEY` / `SERPER_API_KEY` | 可选高精度联网搜索 Key | 免 Key 公开检索 |
+| `JWT_SECRET` / `ENCRYPTION_KEY` | 启用账号登录体系时的签名与加密密钥 | — |
+
+### Docker 部署（可选）
+
+```bash
+cp .env.example .env
+# 按需编辑 .env
+npm run docker:prod
+```
 
 ## 项目结构
 
-```
+```text
 persona-bot/
 ├── src/
-│   ├── app/                    # Next.js App Router
-│   │   ├── api/                # API 路由
-│   │   ├── (auth)/             # 认证页面
-│   │   └── (dashboard)/        # 仪表盘页面
-│   ├── components/             # React 组件
-│   │   ├── ui/                 # 基础 UI 组件
-│   │   ├── auth/               # 认证组件
-│   │   ├── chat/               # 聊天组件
-│   │   └── persona/            # Persona 组件
-│   └── lib/                    # 核心库
-│       ├── auth/               # 认证工具
-│       ├── db/                 # 数据库模型
-│       ├── emotion/            # 情感引擎
-│       ├── parsers/            # 聊天记录解析器
-│       └── persona/            # Persona 管理
-├── lib/ex-skill/               # Ex-Skill 工具和 Prompt
-├── docs/                       # 文档
-├── docker-compose.yml          # Docker 生产配置
-└── docker-compose.dev.yml      # Docker 开发配置
+│   ├── app/                    # Next.js 16 App Router 页面与 API 路由（/、/chat/[slug]、/create、/gallery、/models、/settings）
+│   ├── components/             # UI 组件（workspace/ 三栏工作台、persona/ 蒸馏工作室与三步导入向导、settings/ 模型配置舱）
+│   └── lib/
+│       ├── emotion/            # PAD 三维情绪引擎、6 原型×3 档脾气与 4 档关系阶段
+│       ├── grok/               # DeepSearch 联网、人格模式、主动破冰与 SSE 流式编排
+│       ├── parsers/            # 纯 TS 9 格式聊天记录自动识别与解析器
+│       ├── persona/            # 五阶段蒸馏、corpus/ 语料包与增量追加、自进化、Prompt 组装与 eval/
+│       └── storage/            # 统一存储仓储层（本地 exes/ + .data/、快照回滚、灵魂包、可选 MongoDB）
+├── eval/                       # 对抗剧本评测 (persona-live-eval.ts) 与蒸馏还原度评测 (distill-fidelity.ts)
+├── tests/                      # Vitest 自动化测试套件与合成聊天 fixture
+└── docs/                       # 架构文档、ADR 决策记录、演进计划与评测基线
 ```
 
-## API 文档
+## 核心 API 路由
 
-### 认证
+### 导入与蒸馏
+- `POST /api/persona/parse` — 纯解析聊天记录（支持 `multipart/form-data` 或 JSON + `forceFormat`，不落盘）
+- `POST /api/persona/distill/stream` — SSE 流式蒸馏新角色（推送 `stage` / `warning` / `done` / `error`，支持取消）
+- `POST /api/persona/pipeline-v3` — 兼容同步蒸馏接口（用于 3 步极速设定）
+- `GET / POST / DELETE /api/personas/[slug]/corpus` — 查看本地语料概况、SSE 增量追加聊天记录、删除本地原始语料
 
-- `POST /api/auth/register` - 注册
-- `POST /api/auth/login` - 登录
-- `GET /api/auth/me` - 获取当前用户
+### 角色与对话
+- `GET / POST /api/personas` — 角色列表与创建
+- `GET / PUT / DELETE /api/personas/[slug]` — 角色详情、调音台补丁更新与删除
+- `POST /api/personas/[slug]/snapshots/rollback` — 一键回滚历史快照
+- `POST /api/chat/stream` — 单聊 / 群聊多阶段 SSE 流式对话
 
-### Persona
+### 设置与系统
+- `GET / PUT /api/settings` & `POST /api/settings/test-gateway` — 模型网关配置与连通性测试
+- `GET /api/health` — 健康检查
 
-- `GET /api/personas` - 获取 Persona 列表
-- `POST /api/persona/pipeline-v3` - 创建 Persona
-- `GET /api/personas/[slug]` - 获取 Persona 详情
-- `PUT /api/personas/[slug]` - 更新 Persona
-- `DELETE /api/personas/[slug]` - 删除 Persona
-
-### 聊天
-
-- `POST /api/chat` - 发送消息
-
-### 管理
-
-- `GET /api/admin/invite-codes` - 获取邀请码列表
-- `POST /api/admin/invite-codes` - 创建邀请码
-
-### 系统
-
-- `GET /api/health` - 健康检查
-
-## 开发命令
+## 开发与验证命令
 
 ```bash
-npm run dev          # 启动开发服务器
-npm run build        # 构建生产版本
-npm run start        # 启动生产服务器
-npm run lint         # 运行 ESLint
-npm run typecheck    # TypeScript 类型检查
-npm run test         # 运行类型检查 + ESLint
-npm run docker:dev   # 启动开发数据库
-npm run docker:prod  # 启动生产环境
-npm run docker:stop  # 停止 Docker 服务
+npm run dev                            # 启动本地开发服务器 (http://localhost:3000)
+npm run lint                           # ESLint 静态检查
+npm run typecheck                      # TypeScript 类型检查
+npm test                               # 运行 Vitest 自动化测试
+npm run eval:persona                   # 运行离线人格回归评分
+npm run eval:persona:live -- --offline # 运行 15 场景灵魂对抗评测
+npm run eval:distill -- --offline      # 运行蒸馏还原度纯规则评测
+npm run build                          # 构建 Next.js 生产版本
 ```
 
 ## 技术栈
 
-- **前端**: Next.js 16, React 19, Tailwind CSS 4
-- **后端**: Next.js API Routes, MongoDB, Mongoose
-- **认证**: JWT, bcrypt
-- **部署**: Docker, Docker Compose, Nginx
+- **全栈框架**: Next.js 16 (App Router) + React 19 + TypeScript 5
+- **样式**: Tailwind CSS v4 + CSS Variables（深空暗色 / 清爽亮色双主题）
+- **存储**: 本地结构化文件仓储（默认 `exes/` + `.data/`，可选 MongoDB + Mongoose）
+- **测试与 CI**: Vitest + ESLint + TypeScript + GitHub Actions
 
 ## 许可证
 

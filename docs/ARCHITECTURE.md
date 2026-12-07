@@ -13,15 +13,22 @@ PersonaBot v2.0 采用**纯 TypeScript 全栈内聚架构**，分为四层：
    - `Persona Modes`：支持 `authentic`（原味复刻）、`fun`（Grok 毒舌 Fun）、`companion`（高共情伴侣）、`analytical`（冷静智囊）4 档尺度。
    - `Emotion Engine`：PAD 三维情感状态机 + 时间差自然衰减 + 主动破冰生成。
    - `Stream Orchestrator`：通过 SSE (`text/event-stream`) 依次流式输出 `search` -> `thought` -> `emotion` -> `reply` -> `done`。
-3. **蒸馏与解析层（Pure-TS Distiller & Parsers）**：
-   - 彻底移除旧版脆弱的 Python 子进程调用，用纯 TS 实现微信/iMessage/通用聊天记录解析与 5 阶段五层人格蒸馏管线，在线 LLM 蒸馏直出结构化 `traits` / `mind` / `temperament`（带合法枚举与数值兜底）并自动从 5 场景语料抽取 Few-Shot。
-   - `PersonaSpec` v2 在兼容 v1 Markdown 的基础上补充 `mind`（思维风格、防御机制、分歧态度、口是心非度、动态 Few-Shot 池）、`temperament`（脾气原型、烈度档位、雷区与哄法）、`baselineTraits` 初始锚点、`dailyRhythmOverride`（专属作息词表覆盖）、`peerRelations`（群聊熟人关系）与按角色隔离的 `userImpression`（「TA 眼中的你」）；`PUT /api/personas/[slug]` 使用 `mergePersonaSpecPatch` 安全深合并避免覆盖已学习数据；对话编排采用「混合自适应思考（日常单次快路径 + 高张力 2.5s 超时轻量二段推演）」、四级 Prompt 优先级仲裁与 4 档关系阶段指令，并通过 `daily-life.json` 在单聊、朋友圈、群聊与主动破冰间共享「今日生活与心境板」，配合同义词簇与 `memoryStats` 重要度重排检索共同记忆；`eval/persona-live-eval.ts` 提供 15 个真模型/离线对抗剧本评测。
+3. **蒸馏与解析层（Pure-TS Distiller, Parsers & Corpus Engine）**：
+   - 彻底移除旧版脆弱的 Python 子进程调用，用纯 TS 实现 9 种格式聊天记录自动识别与解析（`src/lib/parsers/`：微信留痕/WeChatMsg TXT/CSV、微信单行 TXT、QQ TXT、iMessage TXT、Telegram JSON、通用 JSON、HTML、纯文本「昵称: 内容」）。
+   - **灵魂蒸馏 2.0 数据流**：规则先将原始聊天记录压缩为本地专属语料包（`exes/{slug}/corpus.json`，含时间分段采样原话、相对词频口头禅、真实「你说 → TA 回」对话对与称呼统计）；共同记忆采用按时间切块的 map-reduce 抽取并标注出处（无模型时走客观统计兜底）；`/api/persona/distill/stream` 以 SSE 实时推送进度并支持随时中止。
+   - **增量追加与评测**：`/api/personas/[slug]/corpus` 支持先建自动快照再按时间+内容去重合并，仅对新增对话跑记忆 `map`、不重写人设主体且严格受 `baselineTraits ± 0.20` 护栏约束，并可随时一键删除本机 `corpus.json`；`eval/distill-fidelity.ts`（90% 蒸馏 / 10% 真实考题）与 `eval/persona-live-eval.ts` 提供纯规则还原度与 15 场景灵魂对抗评测。
+   - `PersonaSpec` v2 在兼容 v1 Markdown 的基础上补充 `mind`（思维风格、防御机制、分歧态度、口是心非度、动态 Few-Shot 池）、`temperament`（脾气原型、烈度档位、雷区与哄法）、`baselineTraits` 初始锚点、`dailyRhythmOverride`（专属作息词表覆盖）、`peerRelations`（群聊熟人关系）与按角色隔离的 `userImpression`（「TA 眼中的你」）；`PUT /api/personas/[slug]` 使用 `mergePersonaSpecPatch` 安全深合并避免覆盖已学习数据。
 4. **统一存储仓储层（Unified Storage Repository）**：
    - 以本地结构化文件库（`exes/{slug}/` + `.data/settings.json`）为默认零配置后端，自动初始化 4 款标杆角色并向下兼容已有 `exes/` 数据；当环境变量配置 `MONGODB_URI` 时自动无缝适配 MongoDB。
 
 ## 2. 模块边界与数据流
 
 ```text
+[聊天记录导入 / 增量补充]
+   ├── POST /api/persona/parse ──► src/lib/parsers (9 格式识别 + 参与者统计，不落盘)
+   ├── POST /api/persona/distill/stream (SSE) ──► corpus/build + map-reduce 记忆抽取 ──► exes/{slug}/ + corpus.json
+   └── POST /api/personas/[slug]/corpus (SSE) ──► 自动建快照 ──► corpus/append 去重合并 + 增量记忆 ──► 可随时回滚或 DELETE
+
 [用户输入 + 胶囊开关 + 可选图片]
         │
         ▼

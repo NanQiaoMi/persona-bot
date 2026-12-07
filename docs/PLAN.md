@@ -39,3 +39,12 @@
    - 在 `spec.ts` 实现 `mergePersonaSpecPatch` 修复 `PUT /api/personas/[slug]` 局部更新覆盖 `learned`/`fingerprint`/`memoryStats` 的风险，并新增 `GET/PUT /api/personas/[slug]/daily-life`。
    - 升级 `RightInspector.tsx` + 新增 `PersonaTuningPanel.tsx`：提供 7 维性格滑块（含 `emotionalStability`）、6 原型与 3 档烈度开关、雷区与哄法标签编辑器、«今日心境»与«TA 眼中的你»查看编辑。
    - 新增 `live-scenarios.ts`（15 个对抗剧本）与 `eval/persona-live-eval.ts`（`npm run eval:persona:live`）评测脚手架及单元测试。
+
+## 灵魂蒸馏 2.0（2026-12 迭代）
+1. **PR-0 (`chore/default-gateway-8000`) — 默认本地网关端口调整为 8000**（已合入 `#97`）
+2. **PR-1 (`feat/chat-import-parsers`) — 9 格式纯 TS 聊天记录解析与说话人统计**（已合入 `#98`）
+3. **PR-2 (`feat/distill-real-corpus`) — 本地语料包、`map-reduce` 共同记忆抽取与离线真实统计兜底**（已合入 `#99`）
+4. **PR-3 (`feat/distill-progress-wizard`) — SSE 流式蒸馏进度与响应式三步导入向导**（已合入 `#100`）
+5. **PR-4 (`feat/append-chatlog`) — 已有角色增量追加聊天记录、自动回滚快照与语料删除管理**（已合入 `#102`）
+6. **PR-5 (`feat/distill-fidelity-eval`) — 90/10 时间留出法纯规则还原度评测与基线**（已合入 `#101`）
+7. **PR-6 (`chore/legacy-cleanup-docs`) — 无引用旧组件清理、README 重写与架构文档对齐**（已提交 `#103`）
