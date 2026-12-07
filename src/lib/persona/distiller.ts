@@ -1,5 +1,10 @@
 import { extractPersonalityTags, uniqueSlug } from '@/lib/persona/basic-tags';
-import { parseChatLog, type ParseChatLogResult } from '@/lib/parsers';
+import {
+  type ChatFormat,
+  parseChatLog,
+  type ParseChatLogResult,
+  summarizeParticipants,
+} from '@/lib/parsers';
 import {
   MEMORIES_ANALYZER_PROMPT,
   MEMORIES_BUILDER_PROMPT,
@@ -60,6 +65,10 @@ export interface DistillInput {
   selfName?: string;
   /** 导入的文件名，只记进本地语料包 */
   chatLogFilenames?: string[];
+  /** 手动指定的聊天记录格式（为空则自动嗅探） */
+  forceFormat?: ChatFormat;
+  /** 可选日期范围筛选（YYYY-MM-DD 或 ISO 字符串） */
+  dateRange?: { start?: string; end?: string };
   defaultMode?: PersonaMode;
   avatarEmoji?: string;
   avatarShape?: string;
@@ -347,6 +356,8 @@ export interface DistillStage {
 export interface DistillOptions {
   /** 每个阶段开始、进度变化、结束时回调 */
   onStage?: (stage: DistillStage) => void;
+  /** 出现非致命提示或自动降级离线时回调 */
+  onWarning?: (message: string) => void;
   /** 中止后不再发起新的模型调用，也不保存角色，抛出 name 为 AbortError 的错误 */
   signal?: AbortSignal;
 }
@@ -387,6 +398,62 @@ function describeBubbles(avg: number): string {
   if (!avg) return '';
   if (avg < 1.3) return '习惯一次只发一条，很少连发';
   return `习惯一次连发约 ${Math.round(avg)} 条短消息（用 [BURST] 分隔）`;
+}
+
+function parseDateBoundary(raw: string | undefined, boundary: 'start' | 'end'): number | null {
+  const value = raw?.trim();
+  if (!value) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const suffix = boundary === 'start' ? 'T00:00:00.000' : 'T23:59:59.999';
+    const ms = new Date(`${value}${suffix}`).getTime();
+    return Number.isNaN(ms) ? null : ms;
+  }
+  const ms = new Date(value).getTime();
+  return Number.isNaN(ms) ? null : ms;
+}
+
+function filterParsedLogByDateRange(
+  parsed: ParseChatLogResult,
+  range: { start?: string; end?: string } | undefined,
+  onWarning: (msg: string) => void
+): ParseChatLogResult {
+  const startMs = parseDateBoundary(range?.start, 'start');
+  const endMs = parseDateBoundary(range?.end, 'end');
+  if (startMs === null && endMs === null) return parsed;
+
+  if (!parsed.messages.some((message) => message.hasTimestamp)) {
+    onWarning('聊天记录没有时间戳，已跳过日期范围筛选');
+    return parsed;
+  }
+
+  const messages = parsed.messages.filter((message) => {
+    const time = message.timestamp.getTime();
+    if (startMs !== null && time < startMs) return false;
+    if (endMs !== null && time > endMs) return false;
+    return true;
+  });
+
+  if (messages.length === 0) {
+    onWarning('所选日期范围内没有聊天记录');
+  }
+
+  const timed = messages.filter((message) => message.hasTimestamp);
+  let minAt = Number.POSITIVE_INFINITY;
+  let maxAt = Number.NEGATIVE_INFINITY;
+  for (const message of timed) {
+    const at = message.timestamp.getTime();
+    if (at < minAt) minAt = at;
+    if (at > maxAt) maxAt = at;
+  }
+  return {
+    ...parsed,
+    messages,
+    participants: summarizeParticipants(messages),
+    dateRange:
+      timed.length === 0
+        ? { start: null, end: null }
+        : { start: new Date(minAt).toISOString(), end: new Date(maxAt).toISOString() },
+  };
 }
 
 /** 给画像 / 分析 / 人设三步的真实语料摘要（统计 + 口头禅 + 采样原话 + 真实对话对） */
@@ -430,11 +497,15 @@ function buildCorpusBrief(corpus: PersonaCorpus, charBudget: number, pairCount: 
  * 有聊天记录时先用规则压成语料包，再让模型读统计、原话、真实对话对，共同记忆按时间分段 map-reduce。
  */
 export async function distillPersona(input: DistillInput, options: DistillOptions = {}): Promise<DistillResult> {
-  const { signal, onStage } = options;
+  const { signal, onStage, onWarning } = options;
   throwIfAborted(signal);
 
   const stageLog: DistillStage[] = [];
   const warnings: string[] = [];
+  const pushWarning = (message: string) => {
+    warnings.push(message);
+    onWarning?.(message);
+  };
   const startedAt = new Map<DistillStageId, number>();
   const emit = (stage: DistillStage) => {
     const index = stageLog.findIndex((item) => item.id === stage.id);
@@ -479,13 +550,17 @@ export async function distillPersona(input: DistillInput, options: DistillOption
   let isSelfSender: (sender: string) => boolean = () => false;
   if (input.chatLogText?.trim()) {
     startStage('parse', '读取聊天记录');
-    parsedLog = parseChatLog(input.chatLogText);
+    const rawParsed = parseChatLog(input.chatLogText, {
+      filename: input.chatLogFilenames?.[0],
+      forceFormat: input.forceFormat,
+    });
+    parsedLog = filterParsedLogByDateRange(rawParsed, input.dateRange, pushWarning);
     const built = buildCorpus(parsedLog, {
       targetName: input.targetSpeaker?.trim() || name,
       selfName: input.selfName?.trim() || null,
       filenames: input.chatLogFilenames,
     });
-    warnings.push(...built.warnings);
+    for (const w of built.warnings) pushWarning(w);
     if (built.corpus.stats.targetText > 0) {
       corpus = built.corpus;
       const { resolvedTarget, resolvedSelf } = built;
@@ -626,7 +701,7 @@ export async function distillPersona(input: DistillInput, options: DistillOption
             }
           );
           if (mapped.failedChunks.length) {
-            warnings.push(
+            pushWarning(
               mapped.failedChunks.length === chunks.length
                 ? '共同记忆的每一段都提取失败了，记忆里只保留了能直接统计出的客观信息'
                 : `有 ${mapped.failedChunks.length}/${chunks.length} 段聊天的共同记忆提取失败，已跳过`
@@ -656,7 +731,7 @@ export async function distillPersona(input: DistillInput, options: DistillOption
             );
           } catch {
             throwIfAborted(signal);
-            warnings.push('共同记忆的整理润色失败，已直接使用逐条提取的结果');
+            pushWarning('共同记忆的整理润色失败，已直接使用逐条提取的结果');
           }
           const body = narrative.trim() || offlineMd.trim();
           return `${body}\n\n${grounded.section}\n`;
@@ -708,12 +783,14 @@ export async function distillPersona(input: DistillInput, options: DistillOption
     } catch (error) {
       if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw abortError();
       if (currentStage) endStage(currentStage, 'failed');
-      warnings.push('模型调用失败，已改用离线规则蒸馏');
+      pushWarning('模型调用失败，已改用离线规则蒸馏');
       isLiveLLM = false;
       memoryStats = undefined;
       distilledMind = null;
       distilledTemperament = null;
     }
+  } else {
+    onWarning?.('未配置模型网关或密钥，已改用离线规则蒸馏');
   }
 
   if (!isLiveLLM) {
@@ -839,7 +916,7 @@ export async function distillPersona(input: DistillInput, options: DistillOption
     try {
       await saveCorpus(saved.slug, corpus);
     } catch {
-      warnings.push('聊天语料包保存失败，不影响角色使用，但以后无法在此基础上追加记录');
+      pushWarning('聊天语料包保存失败，不影响角色使用，但以后无法在此基础上追加记录');
     }
   }
   endStage('save', 'done');

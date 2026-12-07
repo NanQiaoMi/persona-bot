@@ -285,8 +285,8 @@ interface PersonaCorpus {
 ## 进度
 - [x] PR-0 https://github.com/NanQiaoMi/persona-bot/pull/97
 - [x] PR-1 https://github.com/NanQiaoMi/persona-bot/pull/98
-- [ ] PR-2 
-- [ ] PR-3 
+- [x] PR-2 https://github.com/NanQiaoMi/persona-bot/pull/99
+- [x] PR-3 https://github.com/NanQiaoMi/persona-bot/pull/100
 - [ ] PR-4 
 - [ ] PR-5 
 - [ ] PR-6 

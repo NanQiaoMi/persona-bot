@@ -1,9 +1,26 @@
 import { NextResponse } from 'next/server';
-import { parseChatLog } from '@/lib/parsers';
+import { type ChatFormat, parseChatLog } from '@/lib/parsers';
 
 export const dynamic = 'force-dynamic';
 
 const MAX_BYTES = 20 * 1024 * 1024;
+const SELECTABLE_FORMATS = new Set<ChatFormat>([
+  'wechat-inline',
+  'wechat-block',
+  'wechat-csv',
+  'qq-txt',
+  'imessage-txt',
+  'telegram-json',
+  'generic-json',
+  'html',
+  'loose-colon',
+]);
+
+function normalizeForceFormat(raw: unknown): ChatFormat | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim() as ChatFormat;
+  return SELECTABLE_FORMATS.has(trimmed) ? trimmed : undefined;
+}
 
 function badRequest(message: string) {
   return NextResponse.json({ success: false, error: message }, { status: 400 });
@@ -18,6 +35,7 @@ export async function POST(request: Request) {
     const contentType = request.headers.get('content-type') || '';
     let text = '';
     let filename: string | undefined;
+    let forceFormat: ChatFormat | undefined;
 
     if (contentType.includes('multipart/form-data')) {
       const form = await request.formData();
@@ -30,16 +48,18 @@ export async function POST(request: Request) {
         );
       }
       filename = file.name || undefined;
+      forceFormat = normalizeForceFormat(form.get('forceFormat'));
       text = await file.text();
     } else {
-      let body: { text?: unknown; filename?: unknown } | null = null;
+      let body: { text?: unknown; filename?: unknown; forceFormat?: unknown } | null = null;
       try {
-        body = (await request.json()) as { text?: unknown; filename?: unknown };
+        body = (await request.json()) as { text?: unknown; filename?: unknown; forceFormat?: unknown };
       } catch {
         return badRequest('请求格式不对：请上传文件，或用 JSON 传 { text }');
       }
       text = typeof body?.text === 'string' ? body.text : '';
       filename = typeof body?.filename === 'string' ? body.filename : undefined;
+      forceFormat = normalizeForceFormat(body?.forceFormat);
       if (Buffer.byteLength(text, 'utf8') > MAX_BYTES) {
         return NextResponse.json(
           { success: false, error: '内容超过 20MB，请先裁剪聊天记录再导入' },
@@ -50,7 +70,7 @@ export async function POST(request: Request) {
 
     if (!text.trim()) return badRequest('聊天记录是空的，请确认导出的文件内容');
 
-    const result = parseChatLog(text, { filename });
+    const result = parseChatLog(text, { filename, forceFormat });
     if (result.messages.length === 0) {
       return NextResponse.json({
         success: false,
