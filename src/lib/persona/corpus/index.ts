@@ -9,12 +9,26 @@ export { buildMemoryChunks } from './chunks';
 export type { MemoryChunk } from './chunks';
 export { saveCorpus, loadCorpus, deleteCorpus } from './store';
 export {
-  parseMemoryItems,
-  mapMemoryChunks,
-  dedupeMemories,
-  renderMemoryLine,
+  GROUNDED_MEMORY_HEADING,
   buildGroundedMemorySection,
   buildOfflineMemoriesMd,
-  GROUNDED_MEMORY_HEADING,
+  dedupeMemories,
+  mapMemoryChunks,
+  parseMemoryItems,
+  renderMemoryLine,
 } from './memories';
 export type { ExtractedMemory, MapMemoryResult } from './memories';
+export {
+  appendChatLogToPersona,
+  mergeCorpusData,
+  toCorpusSummary,
+} from './append';
+export type {
+  AppendChatLogInput,
+  AppendOptions,
+  AppendResult,
+  AppendStage,
+  AppendStageId,
+  CorpusSummaryPayload,
+  MergeCorpusResult,
+} from './append';

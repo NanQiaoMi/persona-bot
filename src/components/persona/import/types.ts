@@ -1,8 +1,14 @@
 import type { ChatFormat, ParticipantSummary } from '@/lib/parsers';
-import type { DistillStage } from '@/lib/persona/distiller';
-import type { PersonaRecord } from '@/lib/storage/types';
+import type { CorpusSummaryPayload } from '@/lib/persona/corpus';
+import type { PersonaRecord, PersonaSnapshot } from '@/lib/storage/types';
 
 export type WizardStep = 'source' | 'confirm' | 'distill';
+
+export interface AppendWizardContext {
+  slug: string;
+  personaName: string;
+  defaultTargetName?: string;
+}
 
 export interface ParseApiResponse {
   success: boolean;
@@ -23,20 +29,30 @@ export interface ParseApiResponse {
   }>;
 }
 
-export type DistillStageItem = DistillStage;
+export interface DistillStageItem {
+  id: string;
+  label: string;
+  status: 'running' | 'done' | 'skipped' | 'failed';
+  ms: number;
+  detail?: string;
+}
 
 export interface DistillDonePayload {
   success: boolean;
   slug: string;
   persona: PersonaRecord;
   isLiveLLM: boolean;
+  addedTargetCount?: number;
+  duplicateCount?: number;
+  snapshot?: PersonaSnapshot | null;
+  corpusSummary?: CorpusSummaryPayload;
   chatStats?: {
     totalCount: number;
     targetCount: number;
     participants: string[];
     topCatchphrases: string[];
   };
-  stages: {
+  stages?: {
     aiProfile: string;
     analysis: string;
     persona: string;
@@ -44,7 +60,7 @@ export interface DistillDonePayload {
   };
   stageLog: DistillStageItem[];
   warnings: string[];
-  summary: {
+  summary?: {
     name: string;
     mbti: string;
     attachment: string;

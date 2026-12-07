@@ -3,9 +3,11 @@ import { thumbUrl } from "@/lib/media/thumb-url";
 
 import { memo, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import ImportChatWizard from "@/components/persona/import/ImportChatWizard";
 import LineIcon, { type LineIconName } from "@/components/workspace/LineIcon";
 import { resolveRelationStage } from "@/lib/emotion/relation-stage";
 import { PERSONA_MODES } from "@/lib/grok/persona-modes";
+import type { CorpusSummaryPayload } from "@/lib/persona/corpus";
 import {
   PersonaMode,
   PersonaRecord,
@@ -109,6 +111,13 @@ function RightInspector({
   const [previewRefOpen, setPreviewRefOpen] = useState(false);
   const [advancedExpanded, setAdvancedExpanded] = useState(false);
   const [evolutionNotice, setEvolutionNotice] = useState<string | null>(null);
+  const [corpusSummary, setCorpusSummary] = useState<CorpusSummaryPayload | null>(null);
+  const [corpusLoaded, setCorpusLoaded] = useState(false);
+  const [corpusRefreshTick, setCorpusRefreshTick] = useState(0);
+  const [appendModalOpen, setAppendModalOpen] = useState(false);
+  const [confirmDeleteCorpus, setConfirmDeleteCorpus] = useState(false);
+  const [deletingCorpus, setDeletingCorpus] = useState(false);
+  const [corpusNotice, setCorpusNotice] = useState<string | null>(null);
   const [sceneAssets, setSceneAssets] = useState<SceneAsset[]>([]);
   const [assetsRefreshTick, setAssetsRefreshTick] = useState(0);
   const [addAssetOpen, setAddAssetOpen] = useState(false);
@@ -173,10 +182,25 @@ function RightInspector({
         // Ignore snapshot fetch error
       });
 
+    fetch(`/api/personas/${encodeURIComponent(slug)}/corpus`, {
+      cache: "no-store",
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!cancelled && data?.success) {
+          setCorpusSummary((data.summary as CorpusSummaryPayload | null) ?? null);
+          setConfirmDeleteCorpus(false);
+          setCorpusLoaded(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setCorpusLoaded(true);
+      });
+
     return () => {
       cancelled = true;
     };
-  }, [persona?.slug, section, libraryTab]);
+  }, [persona?.slug, section, libraryTab, corpusRefreshTick]);
 
   useEffect(() => {
     if (!previewRefOpen && !previewAsset) return;
@@ -1180,6 +1204,120 @@ function RightInspector({
                   </pre>
                 )}
 
+                {/* Local Corpus Append & Management */}
+                <div className="p-3.5 rounded-2xl bg-[var(--surface-card,var(--bg-composer))] border border-[var(--border-hairline,var(--border-subtle))] shadow-[var(--active-row-shadow)] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-semibold tracking-[-0.01em] text-[var(--text-primary)] truncate">
+                      📥 本地聊天语料
+                    </span>
+                    {corpusSummary && (
+                      <span className="shrink-0 text-[10px] text-[var(--text-muted)] tabular-nums">
+                        {corpusSummary.targetText} / {corpusSummary.total} 条
+                      </span>
+                    )}
+                  </div>
+
+                  {corpusSummary ? (
+                    <div className="text-[11px] text-[var(--text-secondary)] space-y-0.5 leading-relaxed">
+                      <div>
+                        共 {corpusSummary.total} 条消息，{corpusSummary.targetName} 发言{" "}
+                        {corpusSummary.targetText} 条
+                      </div>
+                      <div className="text-[10.5px] text-[var(--text-muted)]">
+                        时间跨度：
+                        {corpusSummary.dateRange.start && corpusSummary.dateRange.end
+                          ? `${corpusSummary.dateRange.start.slice(0, 10)} ~ ${corpusSummary.dateRange.end.slice(0, 10)}`
+                          : "无日期"}
+                        {" · "}最近导入：
+                        {new Date(corpusSummary.importedAt).toLocaleString("zh-CN", {
+                          month: "2-digit",
+                          day: "2-digit",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      {corpusLoaded
+                        ? "尚未导入本地聊天语料（记录仅保存在本机，可随时删除）"
+                        : "正在读取语料概况..."}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCorpusNotice(null);
+                        setAppendModalOpen(true);
+                      }}
+                      className="flex-1 min-w-[120px] py-1.5 px-3 rounded-xl bg-[#18a999] hover:bg-[#149688] text-white font-semibold text-[11px] transition-interactive focus-ring cursor-pointer"
+                    >
+                      补充聊天记录
+                    </button>
+
+                    {corpusSummary && !confirmDeleteCorpus && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteCorpus(true)}
+                        className="py-1.5 px-2.5 rounded-xl bg-[var(--surface-panel,var(--bg-secondary))] hover:bg-rose-500/10 border border-[var(--border-hairline,var(--border-subtle))] hover:border-rose-500/35 text-[11px] text-[var(--text-secondary)] hover:text-rose-500 transition-interactive cursor-pointer"
+                      >
+                        删除本地原始语料
+                      </button>
+                    )}
+
+                    {corpusSummary && confirmDeleteCorpus && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={deletingCorpus}
+                          onClick={async () => {
+                            setDeletingCorpus(true);
+                            setCorpusNotice(null);
+                            try {
+                              const res = await fetch(
+                                `/api/personas/${encodeURIComponent(persona.slug)}/corpus`,
+                                { method: "DELETE" }
+                              );
+                              const data = await res.json();
+                              if (data?.success) {
+                                setCorpusSummary(null);
+                                setConfirmDeleteCorpus(false);
+                                setCorpusNotice(
+                                  "已删除本地原始语料，不影响已蒸馏的人设与记忆"
+                                );
+                              } else {
+                                setCorpusNotice(data?.error || "删除语料失败");
+                              }
+                            } catch {
+                              setCorpusNotice("删除请求失败");
+                            } finally {
+                              setDeletingCorpus(false);
+                            }
+                          }}
+                          className="py-1.5 px-2.5 rounded-xl bg-rose-500 text-white text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                        >
+                          {deletingCorpus ? "删除中..." : "确认删除"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteCorpus(false)}
+                          className="py-1.5 px-2 rounded-xl bg-[var(--surface-panel,var(--bg-secondary))] text-[11px] text-[var(--text-secondary)] cursor-pointer"
+                        >
+                          取消
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {corpusNotice && (
+                    <div className="px-2.5 py-1.5 rounded-xl bg-[#18a999]/[0.09] border border-[#18a999]/25 text-[11px] text-[#18a999] leading-relaxed">
+                      {corpusNotice}
+                    </div>
+                  )}
+                </div>
+
                 {/* Evolution, Snapshots & Soul Bundle Card */}
                 <div className="p-3.5 rounded-2xl bg-[var(--surface-card,var(--bg-composer))] border border-[var(--border-hairline,var(--border-subtle))] shadow-[var(--active-row-shadow)] space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
@@ -1723,6 +1861,42 @@ function RightInspector({
                   关闭
                 </button>
               </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {appendModalOpen &&
+        persona &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[120] flex items-end md:items-center justify-center md:p-4 bg-[var(--surface-overlay,rgba(15,15,20,0.45))] backdrop-blur-sm animate-fade-in"
+            onClick={() => setAppendModalOpen(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="补充聊天记录"
+              className="w-full h-dvh md:h-auto md:max-h-[90dvh] md:max-w-2xl flex flex-col rounded-none md:rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-secondary)] text-[var(--text-primary)] shadow-[var(--popover-shadow,0_20px_50px_rgba(0,0,0,0.22))] overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <ImportChatWizard
+                variant="modal"
+                mode="append"
+                appendContext={{
+                  slug: persona.slug,
+                  personaName: persona.name,
+                  defaultTargetName: corpusSummary?.targetName || persona.name,
+                }}
+                onClose={() => setAppendModalOpen(false)}
+                onSuccess={async () => {
+                  setAppendModalOpen(false);
+                  setCorpusNotice("已增量补充聊天记录并创建备份快照");
+                  setCorpusRefreshTick((t) => t + 1);
+                  await onRefreshPersona?.();
+                }}
+              />
             </div>
           </div>,
           document.body

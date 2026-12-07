@@ -287,6 +287,6 @@ interface PersonaCorpus {
 - [x] PR-1 https://github.com/NanQiaoMi/persona-bot/pull/98
 - [x] PR-2 https://github.com/NanQiaoMi/persona-bot/pull/99
 - [x] PR-3 https://github.com/NanQiaoMi/persona-bot/pull/100
-- [ ] PR-4 
+- [x] PR-4 https://github.com/NanQiaoMi/persona-bot/pull/102
 - [x] PR-5 https://github.com/NanQiaoMi/persona-bot/pull/101
 - [ ] PR-6 

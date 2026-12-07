@@ -11,6 +11,7 @@ import StepConfirm from "./StepConfirm";
 import StepDistill from "./StepDistill";
 import StepSource from "./StepSource";
 import type {
+  AppendWizardContext,
   DistillDonePayload,
   DistillStageItem,
   ParseApiResponse,
@@ -21,6 +22,8 @@ const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
 interface ImportChatWizardProps {
   variant?: "modal" | "embedded";
+  mode?: "create" | "append";
+  appendContext?: AppendWizardContext;
   onClose?: () => void;
   onSuccess?: (result: { slug: string; name: string }) => void;
 }
@@ -33,6 +36,8 @@ const STEPS: Array<{ id: WizardStep; label: string }> = [
 
 export default function ImportChatWizard({
   variant = "modal",
+  mode = "create",
+  appendContext,
   onClose,
   onSuccess,
 }: ImportChatWizardProps) {
@@ -104,10 +109,31 @@ export default function ImportChatWizard({
     setParseResult(data);
     setSelectedFormat(data.format);
     const defaults = pickDefaultParticipants(data.participants);
-    setTargetName(defaults.targetName);
-    setSelfName(defaults.selfName);
-    if (!personaNameEdited || !isFormatOverride) {
-      setPersonaName(defaults.targetName);
+    let nextTarget = defaults.targetName;
+    let nextSelf = defaults.selfName;
+
+    if (mode === "append" && appendContext?.defaultTargetName) {
+      const wanted = appendContext.defaultTargetName.trim().toLowerCase();
+      const matched = data.participants.find(
+        (p) => p.name.trim().toLowerCase() === wanted
+      );
+      if (matched) {
+        nextTarget = matched.name;
+        nextSelf = resolveSelfAfterTargetChange(
+          data.participants,
+          matched.name,
+          defaults.selfName
+        );
+      }
+    }
+
+    setTargetName(nextTarget);
+    setSelfName(nextSelf);
+    if (mode === "append" && appendContext) {
+      setPersonaName(appendContext.personaName);
+      setPersonaNameEdited(true);
+    } else if (!personaNameEdited || !isFormatOverride) {
+      setPersonaName(nextTarget);
       setPersonaNameEdited(false);
     }
     if (!isFormatOverride) {
@@ -176,7 +202,7 @@ export default function ImportChatWizard({
   };
 
   const runDistill = async () => {
-    if (!targetName || !personaName.trim()) {
+    if (!targetName || (mode === "create" && !personaName.trim())) {
       setConfirmError("请先确认 TA 是谁并填写角色昵称");
       return;
     }
@@ -192,22 +218,45 @@ export default function ImportChatWizard({
     setDonePayload(null);
     setDistillRunning(true);
 
+    const endpoint =
+      mode === "append" && appendContext
+        ? `/api/personas/${encodeURIComponent(appendContext.slug)}/corpus`
+        : "/api/persona/distill/stream";
+
+    const payloadBody =
+      mode === "append" && appendContext
+        ? {
+            chatLogText: rawText,
+            targetSpeaker: targetName,
+            selfName: selfName || undefined,
+            chatLogFilenames: filename ? [filename] : undefined,
+            forceFormat: selectedFormat !== "unknown" ? selectedFormat : undefined,
+            dateRange:
+              startDate || endDate
+                ? { start: startDate || undefined, end: endDate || undefined }
+                : undefined,
+          }
+        : {
+            name: personaName.trim(),
+            basicInfo: basicInfo.trim() || "通过真实聊天记录导入蒸馏的专属角色",
+            chatLogText: rawText,
+            targetSpeaker: targetName,
+            selfName: selfName || undefined,
+            chatLogFilenames: filename ? [filename] : undefined,
+            forceFormat: selectedFormat !== "unknown" ? selectedFormat : undefined,
+            dateRange:
+              startDate || endDate
+                ? { start: startDate || undefined, end: endDate || undefined }
+                : undefined,
+            ensureUniqueSlug: true,
+          };
+
     try {
-      const res = await fetch("/api/persona/distill/stream", {
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
-        body: JSON.stringify({
-          name: personaName.trim(),
-          basicInfo: basicInfo.trim() || "通过真实聊天记录导入蒸馏的专属角色",
-          chatLogText: rawText,
-          targetSpeaker: targetName,
-          selfName: selfName || undefined,
-          chatLogFilenames: filename ? [filename] : undefined,
-          forceFormat: selectedFormat !== "unknown" ? selectedFormat : undefined,
-          dateRange: startDate || endDate ? { start: startDate || undefined, end: endDate || undefined } : undefined,
-          ensureUniqueSlug: true,
-        }),
+        body: JSON.stringify(payloadBody),
       });
 
       if (!res.ok) {
@@ -313,10 +362,14 @@ export default function ImportChatWizard({
         <div className="flex items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-              导入聊天记录 · 蒸馏角色灵魂
+              {mode === "append" && appendContext
+                ? `补充聊天记录 · ${appendContext.personaName}`
+                : "导入聊天记录 · 蒸馏角色灵魂"}
             </h3>
             <p className="text-[11px] text-[var(--text-muted)]">
-              自动识别格式与说话人，实时展示蒸馏进度
+              {mode === "append"
+                ? "自动去重合并并仅从新增片段提取记忆，开始前会创建备份快照"
+                : "自动识别格式与说话人，实时展示蒸馏进度"}
             </p>
           </div>
           {variant === "modal" && onClose && (
@@ -379,6 +432,8 @@ export default function ImportChatWizard({
 
         {step === "confirm" && parseResult && (
           <StepConfirm
+            mode={mode}
+            appendPersonaName={appendContext?.personaName}
             parseResult={parseResult}
             selectedFormat={selectedFormat}
             reparsing={reparsing}
@@ -406,6 +461,7 @@ export default function ImportChatWizard({
 
         {step === "distill" && (
           <StepDistill
+            mode={mode}
             stages={stages}
             warnings={warnings}
             running={distillRunning}
