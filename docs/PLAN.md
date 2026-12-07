@@ -47,4 +47,4 @@
 4. **PR-3 (`feat/distill-progress-wizard`) — SSE 流式蒸馏进度与响应式三步导入向导**（已合入 `#100`）
 5. **PR-4 (`feat/append-chatlog`) — 已有角色增量追加聊天记录、自动回滚快照与语料删除管理**（已合入 `#102`）
 6. **PR-5 (`feat/distill-fidelity-eval`) — 90/10 时间留出法纯规则还原度评测与基线**（已合入 `#101`）
-7. **PR-6 (`chore/legacy-cleanup-docs`) — 无引用旧组件清理、README 重写与架构文档对齐**（进行中）
+7. **PR-6 (`chore/legacy-cleanup-docs`) — 无引用旧组件清理、README 重写与架构文档对齐**（已提交 `#103`）
