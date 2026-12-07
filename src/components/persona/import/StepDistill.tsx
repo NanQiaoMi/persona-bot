@@ -4,6 +4,7 @@ import { extractDistillDonePreview } from "@/lib/persona/import-wizard";
 import type { DistillDonePayload, DistillStageItem } from "./types";
 
 interface StepDistillProps {
+  mode?: "create" | "append";
   stages: DistillStageItem[];
   warnings: string[];
   running: boolean;
@@ -21,6 +22,7 @@ function formatMs(ms: number): string {
 }
 
 export default function StepDistill({
+  mode = "create",
   stages,
   warnings,
   running,
@@ -145,12 +147,18 @@ export default function StepDistill({
         <div className="space-y-3.5 pt-1">
           <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-1">
             <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-              「{donePayload.persona.name}」灵魂蒸馏完成
+              {mode === "append"
+                ? `「${donePayload.persona.name}」聊天记录补充完成`
+                : `「${donePayload.persona.name}」灵魂蒸馏完成`}
             </div>
             <div className="text-[11px] text-[var(--text-secondary)]">
-              {donePayload.chatStats
-                ? `共读取 ${donePayload.chatStats.totalCount} 条消息，提取了 ${donePayload.chatStats.targetCount} 条 TA 的发言`
-                : "已完成人格与记忆整理"}
+              {mode === "append"
+                ? `新增 ${donePayload.addedTargetCount ?? 0} 条 TA 的发言，跳过 ${donePayload.duplicateCount ?? 0} 条重复${
+                    donePayload.snapshot ? "，已自动创建回滚快照" : ""
+                  }`
+                : donePayload.chatStats
+                  ? `共读取 ${donePayload.chatStats.totalCount} 条消息，提取了 ${donePayload.chatStats.targetCount} 条 TA 的发言`
+                  : "已完成人格与记忆整理"}
               {donePayload.isLiveLLM ? " · 在线模型深度蒸馏" : " · 离线规则蒸馏"}
             </div>
           </div>
@@ -214,7 +222,9 @@ export default function StepDistill({
             onClick={onFinish}
             className="w-full py-2.5 px-4 rounded-xl bg-[var(--accent-emerald)] hover:opacity-95 text-slate-950 font-semibold text-xs sm:text-sm transition-all"
           >
-            开始与「{donePayload.persona.name}」聊天
+            {mode === "append"
+              ? "完成并返回资料库"
+              : `开始与「${donePayload.persona.name}」聊天`}
           </button>
         </div>
       )}

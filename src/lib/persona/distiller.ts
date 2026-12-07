@@ -412,7 +412,7 @@ function parseDateBoundary(raw: string | undefined, boundary: 'start' | 'end'): 
   return Number.isNaN(ms) ? null : ms;
 }
 
-function filterParsedLogByDateRange(
+export function filterParsedLogByDateRange(
   parsed: ParseChatLogResult,
   range: { start?: string; end?: string } | undefined,
   onWarning: (msg: string) => void

@@ -10,6 +10,8 @@ import {
 import type { ParseApiResponse } from "./types";
 
 interface StepConfirmProps {
+  mode?: "create" | "append";
+  appendPersonaName?: string;
   parseResult: ParseApiResponse;
   selectedFormat: ChatFormat;
   reparsing: boolean;
@@ -41,6 +43,8 @@ function toDateInputValue(iso: string | null): string {
 }
 
 export default function StepConfirm({
+  mode = "create",
+  appendPersonaName,
   parseResult,
   selectedFormat,
   reparsing,
@@ -239,33 +243,43 @@ export default function StepConfirm({
         </div>
       </div>
 
-      {/* 角色名称与关系简述 */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label className="block text-xs text-[var(--text-secondary)] mb-1">
-            创建后的角色昵称 *
-          </label>
-          <input
-            type="text"
-            value={personaName}
-            onChange={(e) => onChangePersonaName(e.target.value)}
-            placeholder="默认取 TA 的昵称"
-            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-emerald)]"
-          />
+      {/* 角色名称与关系简述（新建模式）或追加提示（补充模式） */}
+      {mode === "append" ? (
+        <div className="p-3 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
+          将增量合并到角色「
+          <span className="font-semibold text-[var(--text-primary)]">
+            {appendPersonaName}
+          </span>
+          」的语料库中；开始前会自动创建一份备份快照，随时可一键回滚。
         </div>
-        <div>
-          <label className="block text-xs text-[var(--text-secondary)] mb-1">
-            你们的关系简述（可选）
-          </label>
-          <input
-            type="text"
-            value={basicInfo}
-            onChange={(e) => onChangeBasicInfo(e.target.value)}
-            placeholder="例如：大学室友 / 深夜搭子"
-            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-emerald)]"
-          />
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs text-[var(--text-secondary)] mb-1">
+              创建后的角色昵称 *
+            </label>
+            <input
+              type="text"
+              value={personaName}
+              onChange={(e) => onChangePersonaName(e.target.value)}
+              placeholder="默认取 TA 的昵称"
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-emerald)]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-[var(--text-secondary)] mb-1">
+              你们的关系简述（可选）
+            </label>
+            <input
+              type="text"
+              value={basicInfo}
+              onChange={(e) => onChangeBasicInfo(e.target.value)}
+              placeholder="例如：大学室友 / 深夜搭子"
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-emerald)]"
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       {error && (
         <div className="p-3 rounded-xl bg-rose-500/12 border border-rose-500/30 text-rose-500 dark:text-rose-300 text-xs">
@@ -283,11 +297,19 @@ export default function StepConfirm({
         </button>
         <button
           type="button"
-          disabled={reparsing || !targetName || !personaName.trim()}
+          disabled={
+            reparsing ||
+            !targetName ||
+            (mode === "create" && !personaName.trim())
+          }
           onClick={onStartDistill}
           className="flex-1 py-2.5 px-4 rounded-xl bg-[var(--accent-emerald)] hover:opacity-95 disabled:opacity-45 text-slate-950 font-semibold text-xs sm:text-sm transition-all"
         >
-          {reparsing ? "正在重新解析..." : "开始蒸馏人物灵魂"}
+          {reparsing
+            ? "正在重新解析..."
+            : mode === "append"
+              ? "开始增量补充"
+              : "开始蒸馏人物灵魂"}
         </button>
       </div>
     </div>
