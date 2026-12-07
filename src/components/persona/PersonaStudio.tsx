@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import LineIcon from "@/components/workspace/LineIcon";
+import ImportChatWizard from "@/components/persona/import/ImportChatWizard";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { PERSONA_MODES } from "@/lib/grok/persona-modes";
 import { PersonaMode } from "@/lib/storage/types";
 
@@ -59,7 +60,6 @@ interface DistillPreview {
 
 export default function PersonaStudio() {
   const router = useRouter();
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [modeTab, setModeTab] = useState<"quick" | "chatlog">("quick");
   const [name, setName] = useState("");
@@ -69,11 +69,6 @@ export default function PersonaStudio() {
   const [selectedMbti, setSelectedMbti] = useState("");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [extraPersonality, setExtraPersonality] = useState("");
-
-  // Chat log import tab states
-  const [chatLogText, setChatLogText] = useState("");
-  const [fileName, setFileName] = useState("");
-  const [targetSpeaker, setTargetSpeaker] = useState("");
 
   // Distillation progress & preview
   const [distilling, setDistilling] = useState(false);
@@ -86,18 +81,6 @@ export default function PersonaStudio() {
     setSelectedTags((prev) =>
       prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
     );
-  };
-
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setFileName(file.name);
-    const text = await file.text();
-    setChatLogText(text);
-    if (!name.trim()) {
-      const base = file.name.replace(/\.[^.]+$/, "").replace(/[_-]/g, " ");
-      setName(base.slice(0, 18));
-    }
   };
 
   const handleDistill = async () => {
@@ -141,8 +124,7 @@ export default function PersonaStudio() {
             basicInfo.trim() ||
             "认识很久、彼此非常熟悉、在私密聊天软件中无话不谈的关系",
           personalityInfo: combinedPersonality,
-          chatLogText: modeTab === "chatlog" ? chatLogText : undefined,
-          targetSpeaker: targetSpeaker.trim() || name.trim(),
+          targetSpeaker: name.trim(),
           defaultMode,
           avatarEmoji,
         }),
@@ -209,37 +191,46 @@ export default function PersonaStudio() {
       </header>
 
       {/* Main Content */}
-      <div className="flex-1 max-w-6xl w-full mx-auto p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="flex-1 max-w-6xl w-full mx-auto p-6 space-y-5">
+        {/* Mode Switcher */}
+        <div className="max-w-2xl grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-subtle)]">
+          <button
+            type="button"
+            onClick={() => setModeTab("quick")}
+            className={`py-2.5 px-4 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-2 ${
+              modeTab === "quick"
+                ? "bg-emerald-500 text-slate-950 shadow-md"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <span>⚡</span>
+            <span>3 步极速设定蒸馏</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setModeTab("chatlog")}
+            className={`py-2.5 px-4 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-2 ${
+              modeTab === "chatlog"
+                ? "bg-emerald-500 text-slate-950 shadow-md"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <span>📥</span>
+            <span>导入微信 / 聊天记录深度蒸馏</span>
+          </button>
+        </div>
+
+        {modeTab === "chatlog" ? (
+          <div className="max-w-3xl w-full rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-subtle)] overflow-hidden">
+            <ImportChatWizard
+              variant="embedded"
+              onSuccess={({ slug }) => router.push(`/chat/${slug}`)}
+            />
+          </div>
+        ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left 7 Cols: Creation Form */}
         <div className="lg:col-span-7 space-y-5">
-          {/* Mode Switcher */}
-          <div className="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-subtle)]">
-            <button
-              type="button"
-              onClick={() => setModeTab("quick")}
-              className={`py-2.5 px-4 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-2 ${
-                modeTab === "quick"
-                  ? "bg-emerald-500 text-slate-950 shadow-md"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <span>⚡</span>
-              <span>3 步极速设定蒸馏</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setModeTab("chatlog")}
-              className={`py-2.5 px-4 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-2 ${
-                modeTab === "chatlog"
-                  ? "bg-emerald-500 text-slate-950 shadow-md"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <span>📥</span>
-              <span>导入微信 / 聊天记录深度蒸馏</span>
-            </button>
-          </div>
-
           {/* Step 1: Identity & Grok Mode */}
           <div className="p-5 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-subtle)] space-y-4">
             <div className="text-xs font-bold uppercase tracking-wider text-emerald-400">
@@ -316,82 +307,11 @@ export default function PersonaStudio() {
             </div>
           </div>
 
-          {/* Chat Log Upload Card (Only in chatlog mode) */}
-          {modeTab === "chatlog" && (
-            <div className="p-5 rounded-2xl bg-[var(--bg-secondary)] border border-emerald-500/30 space-y-4 animate-fade-in">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-                  STEP 2 · 上传或粘贴真实聊天记录（微信 / iMessage / 文本）
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const demoTarget = name.trim() || "小美";
-                    setTargetSpeaker(demoTarget);
-                    setChatLogText(
-                      `2026-05-10 22:15:00 ${demoTarget}: 笑死，你今天居然这么早下班？\n2026-05-10 22:15:30 我: 刚忙完，累麻了\n2026-05-10 22:16:00 ${demoTarget}: 不是吧，那你还不好好歇着，快去点杯热奶茶犒劳一下自己\n2026-05-10 22:17:10 ${demoTarget}: 对了，上次你说周末一起去看展的事我可还记着呢，不许放鸽子啊`
-                    );
-                  }}
-                  className="text-xs text-emerald-400 hover:underline"
-                >
-                  填入示例聊天记录
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                    聊天记录中对方的发言昵称
-                  </label>
-                  <input
-                    type="text"
-                    value={targetSpeaker}
-                    onChange={(e) => setTargetSpeaker(e.target.value)}
-                    placeholder={name || "例如：小美"}
-                    className="w-full px-3 py-2 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)] text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                    上传导出文件 (.txt / .csv / .html)
-                  </label>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".txt,.csv,.html,.json,.md"
-                    onChange={handleFileUpload}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="w-full py-2 px-3 rounded-xl border border-dashed border-emerald-500/40 bg-emerald-500/5 hover:bg-emerald-500/10 text-xs text-emerald-300 truncate"
-                  >
-                    {fileName ? `已加载: ${fileName}` : "📂 点击选择聊天记录文件"}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                  或直接粘贴聊天记录片段（系统会自动识别口头禅、句长与原话样本）
-                </label>
-                <textarea
-                  value={chatLogText}
-                  onChange={(e) => setChatLogText(e.target.value)}
-                  rows={5}
-                  placeholder={`2026-05-01 21:00:00 小美: 笑死，你今天怎么这么晚才回消息\n2026-05-01 21:01:00 我: 刚开完会\n2026-05-01 21:01:20 小美: 行吧，看在你这么可怜的份上原谅你了`}
-                  className="w-full p-3 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)] text-xs font-mono leading-relaxed focus:outline-none"
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Step 2/3: Story & Personality Fingerprint */}
+          {/* Step 2: Story & Personality Fingerprint */}
           <div className="p-5 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-subtle)] space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-                {modeTab === "chatlog" ? "STEP 3" : "STEP 2"} · 关系故事与性格基因
+                STEP 2 · 关系故事与性格基因
               </span>
               <button
                 type="button"
@@ -618,6 +538,8 @@ export default function PersonaStudio() {
             )}
           </div>
         </div>
+        </div>
+        )}
       </div>
     </div>
   );
