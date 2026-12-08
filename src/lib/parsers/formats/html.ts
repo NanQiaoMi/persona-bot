@@ -17,6 +17,17 @@ const ENTITIES: Record<string, string> = {
   '&apos;': "'",
 };
 
+function safeFromCodePoint(code: number): string {
+  if (!Number.isInteger(code) || code < 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
+    return '\uFFFD';
+  }
+  try {
+    return String.fromCodePoint(code);
+  } catch {
+    return '\uFFFD';
+  }
+}
+
 export function stripHtml(text: string): string {
   let output = text
     .replace(/<script[\s\S]*?<\/script>/gi, '')
@@ -27,7 +38,9 @@ export function stripHtml(text: string): string {
   for (const [entity, value] of Object.entries(ENTITIES)) {
     output = output.split(entity).join(value);
   }
-  output = output.replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)));
+  output = output
+    .replace(/&#(\d+);/g, (_, code: string) => safeFromCodePoint(Number.parseInt(code, 10)))
+    .replace(/&#x([0-9a-fA-F]+);/gi, (_, hex: string) => safeFromCodePoint(Number.parseInt(hex, 16)));
   return output
     .split('\n')
     .map((line) => line.trim())

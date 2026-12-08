@@ -98,12 +98,33 @@ export interface ChatTurnRequest {
   presenceAt?: string;
   /** 客户端已断开连接时返回 true，跳过无意义的假流式打字等待 */
   shouldSkipDelays?: () => boolean;
+  /** 客户端断连或外部取消信号：用于中止上游 fetch 与 SSE 读取，避免继续生成与计费 */
+  signal?: AbortSignal;
 }
+
+export type DegradedReason =
+  | 'no_key'
+  | 'auth_failed'
+  | 'rate_limited'
+  | 'timeout'
+  | 'aborted'
+  | 'upstream_error';
 
 export type StreamEvent =
   | {
       type: 'status';
       text: string;
+    }
+  | {
+      type: 'degraded';
+      reason: DegradedReason;
+      message: string;
+    }
+  | {
+      type: 'error';
+      code: string;
+      message: string;
+      retryable: boolean;
     }
   | {
       type: 'media';
@@ -135,6 +156,7 @@ export type StreamEvent =
       bursts: string[];
       mediaCards: MediaCard[];
       isDemoMode: boolean;
+      degradedReason?: DegradedReason;
     }
   | {
       type: 'message_part';
@@ -843,6 +865,85 @@ export async function buildUpstreamMessages(
   });
 }
 
+class UpstreamLlmError extends Error {
+  readonly status?: number;
+
+  constructor(message: string, status?: number) {
+    super(message);
+    this.name = 'UpstreamLlmError';
+    this.status = status;
+  }
+}
+
+function createAbortError(): Error {
+  const err = new Error('Upstream request aborted');
+  err.name = 'AbortError';
+  return err;
+}
+
+const RETRYABLE_UPSTREAM_STATUSES = new Set([429, 502, 503, 504]);
+const MAX_UPSTREAM_RETRIES = 1;
+
+function isRetryableUpstreamError(err: unknown): boolean {
+  if (err instanceof UpstreamLlmError && typeof err.status === 'number') {
+    return RETRYABLE_UPSTREAM_STATUSES.has(err.status);
+  }
+  return false;
+}
+
+export function classifyUpstreamError(err: unknown, signal?: AbortSignal): DegradedReason {
+  if (signal?.aborted) return 'aborted';
+  if (err instanceof UpstreamLlmError && typeof err.status === 'number') {
+    if (err.status === 401 || err.status === 403) return 'auth_failed';
+    if (err.status === 429) return 'rate_limited';
+    if (err.status === 408 || err.status === 504) return 'timeout';
+    return 'upstream_error';
+  }
+  if (err instanceof Error) {
+    if (err.name === 'TimeoutError' || /timeout|timed out/i.test(err.message)) {
+      return 'timeout';
+    }
+    if (err.name === 'AbortError') {
+      return 'aborted';
+    }
+    if (/\b(401|403)\b/.test(err.message)) return 'auth_failed';
+    if (/\b429\b/.test(err.message)) return 'rate_limited';
+  }
+  return 'upstream_error';
+}
+
+function degradedNoticeForReason(reason: DegradedReason): string {
+  switch (reason) {
+    case 'no_key':
+      return '当前未配置模型 API Key，正在使用离线演示模式回复';
+    case 'auth_failed':
+      return '模型接口鉴权失败（API Key 无效或已过期），已临时切换为离线演示回复';
+    case 'rate_limited':
+      return '模型接口触发限流，已临时切换为离线演示回复，请稍后重试';
+    case 'timeout':
+      return '模型响应超时，已临时切换为离线演示回复，请稍后重试';
+    case 'aborted':
+      return '连接已中断，已停止上游模型生成';
+    default:
+      return '模型服务暂时不可用，已临时切换为离线演示回复';
+  }
+}
+
+async function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal?.aborted) return;
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 async function fetchBufferedUpstreamLLM(
   endpoint: string,
   apiKey: string,
@@ -851,10 +952,22 @@ async function fetchBufferedUpstreamLLM(
   messages: ChatTurnRequest['messages'],
   temperature: number,
   /** 每收到一段就回调当前累积的原始输出（用于实时显示内心戏） */
-  onContent?: (raw: string) => void
+  onContent?: (raw: string) => void,
+  signal?: AbortSignal
 ): Promise<{ rawOutput: string; reasoningContent: string; thoughtDurationMs: number }> {
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+
   const headers = buildLlmHeaders(apiKey);
   const upstreamMessages = await buildUpstreamMessages(messages.slice(-16));
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+
+  const fetchSignal = signal
+    ? AbortSignal.any([signal, AbortSignal.timeout(60000)])
+    : AbortSignal.timeout(60000);
 
   const reqStart = Date.now();
   const res = await fetch(endpoint, {
@@ -869,11 +982,11 @@ async function fetchBufferedUpstreamLLM(
       ],
       temperature,
     }),
-    signal: AbortSignal.timeout(60000),
+    signal: fetchSignal,
   });
 
   if (!res.ok || !res.body) {
-    throw new Error(`LLM stream status ${res.status}`);
+    throw new UpstreamLlmError(`LLM stream status ${res.status}`, res.status);
   }
 
   const contentType = (res.headers.get('content-type') || '').toLowerCase();
@@ -901,41 +1014,64 @@ async function fetchBufferedUpstreamLLM(
   let thoughtStart = Date.now();
   let thoughtEnd = 0;
 
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+  const onAbort = () => {
+    void reader.cancel().catch(() => {});
+  };
+  if (signal) {
+    if (signal.aborted) {
+      await reader.cancel().catch(() => {});
+      throw createAbortError();
+    }
+    signal.addEventListener('abort', onAbort, { once: true });
+  }
 
-    const lines = buffer.split('\n');
-    buffer = lines.pop() || '';
+  try {
+    while (true) {
+      if (signal?.aborted) {
+        await reader.cancel().catch(() => {});
+        throw createAbortError();
+      }
+      const { value, done } = await reader.read();
+      if (signal?.aborted) {
+        await reader.cancel().catch(() => {});
+        throw createAbortError();
+      }
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
 
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed.startsWith('data:')) continue;
-      const payloadStr = trimmed.slice(5).trim();
-      if (!payloadStr || payloadStr === '[DONE]') continue;
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
 
-      try {
-        const json = JSON.parse(payloadStr);
-        const delta = json.choices?.[0]?.delta;
-        if (!delta) continue;
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) continue;
+        const payloadStr = trimmed.slice(5).trim();
+        if (!payloadStr || payloadStr === '[DONE]') continue;
 
-        if (typeof delta.reasoning_content === 'string' && delta.reasoning_content) {
-          if (!nativeReasoning) thoughtStart = Date.now();
-          nativeReasoning += delta.reasoning_content;
-        }
+        try {
+          const json = JSON.parse(payloadStr);
+          const delta = json.choices?.[0]?.delta;
+          if (!delta) continue;
 
-        if (typeof delta.content === 'string' && delta.content) {
-          rawContent = mergeStreamDelta(rawContent, delta.content);
-          onContent?.(rawContent);
-          if (rawContent.includes('</thought>') && !thoughtEnd) {
-            thoughtEnd = Date.now();
+          if (typeof delta.reasoning_content === 'string' && delta.reasoning_content) {
+            if (!nativeReasoning) thoughtStart = Date.now();
+            nativeReasoning += delta.reasoning_content;
           }
+
+          if (typeof delta.content === 'string' && delta.content) {
+            rawContent = mergeStreamDelta(rawContent, delta.content);
+            onContent?.(rawContent);
+            if (rawContent.includes('</thought>') && !thoughtEnd) {
+              thoughtEnd = Date.now();
+            }
+          }
+        } catch {
+          // Ignore partial JSON lines
         }
-      } catch {
-        // Ignore partial JSON lines
       }
     }
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
   }
 
   const finalThoughtDuration = Math.max(
@@ -1097,7 +1233,7 @@ export async function executeGrokChatTurn(
       query: lastUserText.slice(0, 60),
       results: [],
     });
-    searchResp = await performDeepSearch(lastUserText, settings);
+    searchResp = await performDeepSearch(lastUserText, settings, { signal: req.signal });
     // 搜到结果就立刻开始整理总结卡片，和角色回复并行，不额外拖慢回复
     if (searchResp.results.length > 0) {
       const resp = searchResp;
@@ -1199,7 +1335,7 @@ export async function executeGrokChatTurn(
     isMasterBot,
   });
   const cognitiveReflection =
-    canCallUpstream && thinkEnabled && cognitiveGate.trigger && cognitiveGate.reason
+    canCallUpstream && thinkEnabled && cognitiveGate.trigger && cognitiveGate.reason && !req.signal?.aborted
       ? await runDeepCognitivePass(llm, {
           personaName: persona.name,
           basicPersonality: persona.profile.basicPersonality,
@@ -1257,50 +1393,86 @@ export async function executeGrokChatTurn(
   let nativeReasoning = '';
   let thoughtDurationMs = 950;
   let isDemoMode = false;
+  let degradedReason: DegradedReason | undefined;
 
   if (canCallUpstream) {
     onEvent?.({
       type: 'status',
       text: `${persona.name} 正在输入...`,
     });
-    try {
-      const endpoint = llm.endpoint;
+    const endpoint = llm.endpoint;
+    const temperature =
+      activeMode === 'fun' ? 0.9 : activeMode === 'analytical' ? 0.5 : 0.78;
 
-      const temperature =
-        activeMode === 'fun' ? 0.9 : activeMode === 'analytical' ? 0.5 : 0.78;
+    let lastUpstreamError: unknown = null;
+    let succeeded = false;
 
-      const buffered = await fetchBufferedUpstreamLLM(
-        endpoint,
-        apiKey,
-        model,
-        systemPrompt,
-        req.messages,
-        temperature,
-        // 内心戏边写边推给前端，不用等整条回复生成完（过滤分析腔，避免流式闪烁泄漏）
-        onEvent && thinkEnabled
-          ? (raw) => {
-              const live = extractLiveThought(raw);
-              if (!live || !live.thought || live.thought === liveThoughtSent) return;
-              if (isForbiddenThought(live.thought)) return;
-              liveThoughtSent = live.thought;
-              onEvent({
-                type: 'thought',
-                delta: '',
-                fullThought: live.thought,
-                durationMs: Date.now() - turnStartMs,
-              });
-            }
-          : undefined
-      );
-
-      rawModelOutput = buffered.rawOutput;
-      nativeReasoning = buffered.reasoningContent;
-      thoughtDurationMs = buffered.thoughtDurationMs;
-      if (!rawModelOutput.trim()) {
-        throw new Error('Empty model response');
+    for (let attempt = 0; attempt <= MAX_UPSTREAM_RETRIES; attempt += 1) {
+      if (req.signal?.aborted) {
+        lastUpstreamError = createAbortError();
+        break;
       }
-    } catch {
+      if (attempt > 0) {
+        const backoffMs = process.env.VITEST ? 15 : 400 * attempt;
+        await sleepWithSignal(backoffMs, req.signal);
+        if (req.signal?.aborted) {
+          lastUpstreamError = createAbortError();
+          break;
+        }
+      }
+      try {
+        const buffered = await fetchBufferedUpstreamLLM(
+          endpoint,
+          apiKey,
+          model,
+          systemPrompt,
+          req.messages,
+          temperature,
+          // 内心戏边写边推给前端，不用等整条回复生成完（过滤分析腔，避免流式闪烁泄漏）
+          onEvent && thinkEnabled
+            ? (raw) => {
+                const live = extractLiveThought(raw);
+                if (!live || !live.thought || live.thought === liveThoughtSent) return;
+                if (isForbiddenThought(live.thought)) return;
+                liveThoughtSent = live.thought;
+                onEvent({
+                  type: 'thought',
+                  delta: '',
+                  fullThought: live.thought,
+                  durationMs: Date.now() - turnStartMs,
+                });
+              }
+            : undefined,
+          req.signal
+        );
+
+        rawModelOutput = buffered.rawOutput;
+        nativeReasoning = buffered.reasoningContent;
+        thoughtDurationMs = buffered.thoughtDurationMs;
+        if (!rawModelOutput.trim()) {
+          throw new UpstreamLlmError('Empty model response');
+        }
+        succeeded = true;
+        break;
+      } catch (err) {
+        lastUpstreamError = err;
+        if (req.signal?.aborted || !isRetryableUpstreamError(err)) {
+          break;
+        }
+      }
+    }
+
+    if (!succeeded) {
+      degradedReason = classifyUpstreamError(lastUpstreamError, req.signal);
       isDemoMode = true;
+      if (degradedReason !== 'aborted') {
+        console.warn('[stream-orchestrator] upstream degraded:', degradedReason);
+        onEvent?.({
+          type: 'degraded',
+          reason: degradedReason,
+          message: degradedNoticeForReason(degradedReason),
+        });
+      }
       rawModelOutput = synthesizePersonaAwareFallback(
         persona,
         lastUserText,
@@ -1314,6 +1486,7 @@ export async function executeGrokChatTurn(
     }
   } else {
     isDemoMode = true;
+    degradedReason = 'no_key';
     rawModelOutput = synthesizePersonaAwareFallback(
       persona,
       lastUserText,
@@ -1334,7 +1507,7 @@ export async function executeGrokChatTurn(
   );
 
   // 模型这轮漏写了内心戏：根据这轮真实的对话、思维习惯、脾气与关系补写一段（失败就不显示，不用模板顶替）
-  if (thinkEnabled && !parsed.thought.trim() && !isDemoMode && canCallUpstream) {
+  if (thinkEnabled && !parsed.thought.trim() && !isDemoMode && canCallUpstream && !req.signal?.aborted) {
     const brief = [
       persona.profile.occupation ? `职业：${persona.profile.occupation}。` : '',
       persona.profile.personalityTags?.length
@@ -1669,6 +1842,7 @@ export async function executeGrokChatTurn(
         bursts: [partial],
         mediaCards: isLast ? parsed.mediaCards : [],
         isDemoMode,
+        ...(degradedReason ? { degradedReason } : {}),
       });
       await sleepForSimulatedStream(tickMs, req.shouldSkipDelays);
     }
@@ -1703,7 +1877,7 @@ export async function executeGrokChatTurn(
       reply: parsed.cleanReply,
       recalledMemories,
     }).catch(() => {});
-    if (ownsChannel) {
+    if (ownsChannel && !req.signal?.aborted) {
       void refreshConversationMemory({
         slug: channelPersona.slug,
         personaName: persona.name,

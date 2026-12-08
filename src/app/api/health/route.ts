@@ -8,13 +8,17 @@ export async function GET() {
     const personas = await storageRepo.listPersonas();
     const latency = Date.now() - startTime;
 
+    const mongoConfigured = Boolean(process.env.MONGODB_URI?.trim());
+
     return NextResponse.json({
       status: 'healthy',
       timestamp: new Date().toISOString(),
       version: '2.0.0',
       uptime: process.uptime(),
+      storageMode: 'local-unified',
       storage: {
-        mode: process.env.MONGODB_URI ? 'hybrid-local-mongo' : 'local-unified',
+        mode: 'local-unified',
+        mongoConfigured,
         personaCount: personas.length,
         latency: `${latency}ms`,
       },

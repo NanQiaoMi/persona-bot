@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { BodyTooLargeError, InvalidJsonBodyError, readJsonWithLimit } from '@/lib/http/body-limit';
 import type { ChatFormat } from '@/lib/parsers';
 import {
   appendChatLogToPersona,
@@ -10,6 +11,7 @@ import {
 export const dynamic = 'force-dynamic';
 
 const HEARTBEAT_INTERVAL_MS = 15000;
+const MAX_BODY_BYTES = 20 * 1024 * 1024;
 
 interface AppendBody {
   chatLogText?: unknown;
@@ -71,8 +73,15 @@ export async function POST(
 
   let body: AppendBody;
   try {
-    body = (await request.json()) as AppendBody;
-  } catch {
+    const parsed = await readJsonWithLimit<AppendBody>(request, MAX_BODY_BYTES);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new InvalidJsonBodyError('请求参数格式有误，请刷新后重试');
+    }
+    body = parsed;
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) {
+      return NextResponse.json({ error: err.message }, { status: 413 });
+    }
     return NextResponse.json(
       { error: '请求参数格式有误，请刷新后重试' },
       { status: 400 }

@@ -1,6 +1,13 @@
 import { NextResponse } from 'next/server';
+import {
+  BodyTooLargeError,
+  InvalidJsonBodyError,
+  readJsonWithLimit,
+} from '@/lib/http/body-limit';
 import { storageRepo } from '@/lib/storage/repository';
 import { PersonaSoulBundle } from '@/lib/storage/types';
+
+const MAX_BUNDLE_BODY_BYTES = 25 * 1024 * 1024; // 25MB
 
 export async function GET(
   _request: Request,
@@ -43,11 +50,14 @@ export async function POST(
   try {
     const { slug } = await context.params;
     const decodedSlug = decodeURIComponent(slug);
-    const body = (await request.json().catch(() => null)) as Partial<PersonaSoulBundle> | null;
+    const body = await readJsonWithLimit<Partial<PersonaSoulBundle>>(
+      request,
+      MAX_BUNDLE_BODY_BYTES
+    );
 
-    if (!body || typeof body !== 'object') {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json(
-        { success: false, error: '请求体必须是合法 JSON' },
+        { success: false, error: '请求体必须是合法 JSON 对象' },
         { status: 400 }
       );
     }
@@ -61,6 +71,18 @@ export async function POST(
       snapshots,
     });
   } catch (error) {
+    if (error instanceof BodyTooLargeError) {
+      return NextResponse.json(
+        { success: false, error: error.message },
+        { status: 413 }
+      );
+    }
+    if (error instanceof InvalidJsonBodyError) {
+      return NextResponse.json(
+        { success: false, error: error.message },
+        { status: 400 }
+      );
+    }
     const message = error instanceof Error ? error.message : '导入灵魂包失败';
     return NextResponse.json(
       { success: false, error: message },

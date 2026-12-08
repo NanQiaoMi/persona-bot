@@ -1,8 +1,20 @@
 import { NextResponse } from 'next/server';
+import { withOptionalAuth } from '@/lib/auth/middleware';
 import { LOCAL_GATEWAY_BASE_URL } from '@/lib/grok/models';
+import {
+  BodyTooLargeError,
+  InvalidJsonBodyError,
+  readJsonWithLimit,
+} from '@/lib/http/body-limit';
+import {
+  canReuseStoredKeyForUrl,
+  validateOutboundGatewayUrl,
+} from '@/lib/security/url-guard';
 import { storageRepo } from '@/lib/storage/repository';
 
 export const dynamic = 'force-dynamic';
+
+const MAX_TEST_GATEWAY_BODY_BYTES = 32 * 1024;
 
 function classifyGatewayModels(models: string[]): {
   chatModels: string[];
@@ -24,16 +36,40 @@ function classifyGatewayModels(models: string[]): {
   return { chatModels, imageModels };
 }
 
-export async function POST(request: Request) {
+export const POST = withOptionalAuth(async (request) => {
   try {
-    const body = await request.json();
+    const body = (await readJsonWithLimit<Record<string, unknown>>(
+      request,
+      MAX_TEST_GATEWAY_BODY_BYTES
+    )) || {};
     const rawBaseUrl = String(body?.baseUrl || LOCAL_GATEWAY_BASE_URL).trim();
-    const baseUrl = rawBaseUrl.replace(/\/$/, '');
+
+    const urlCheck = validateOutboundGatewayUrl(rawBaseUrl);
+    if (!urlCheck.ok) {
+      return NextResponse.json(
+        { success: false, error: urlCheck.error },
+        { status: 400 }
+      );
+    }
+
+    const baseUrl = urlCheck.normalized;
     let apiKey = String(body?.apiKey || '').trim();
-    // 左下角「配置端口」只改地址，不经手密钥：用已保存的密钥（或环境变量）测试
+    // 左下角「配置端口」只改地址，不经手密钥：仅当目标地址与已保存网关同源时才允许复用已存密钥
     if (!apiKey && body?.useStoredKey) {
       const saved = await storageRepo.getSettings().catch(() => null);
-      const envKey = process.env.LLM_API_KEY && process.env.LLM_API_KEY !== 'your-api-key' ? process.env.LLM_API_KEY : '';
+      if (!canReuseStoredKeyForUrl(baseUrl, saved?.llmBaseUrl)) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: '目标网关地址与已保存网关不同源，拒绝复用已存密钥',
+          },
+          { status: 400 }
+        );
+      }
+      const envKey =
+        process.env.LLM_API_KEY && process.env.LLM_API_KEY !== 'your-api-key'
+          ? process.env.LLM_API_KEY
+          : '';
       apiKey = (saved?.llmApiKey || envKey || '').trim();
     }
     const chatModel = String(body?.chatModel || 'gpt-5.6').trim();
@@ -146,7 +182,13 @@ export async function POST(request: Request) {
       });
     }
   } catch (error) {
+    if (error instanceof BodyTooLargeError) {
+      return NextResponse.json({ success: false, error: error.message }, { status: 413 });
+    }
+    if (error instanceof InvalidJsonBodyError) {
+      return NextResponse.json({ success: false, error: error.message }, { status: 400 });
+    }
     const message = error instanceof Error ? error.message : 'Invalid request';
     return NextResponse.json({ success: false, error: message }, { status: 400 });
   }
-}
+});
