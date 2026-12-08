@@ -149,4 +149,4 @@ export type {
 } from './types';
 export { detectFormat } from './detect';
 export { summarizeParticipants } from './summarize';
-export { normalizeChatText, isSystemMessage } from './normalize';
+export { normalizeChatText, decodeChatLogBytes, isSystemMessage } from './normalize';

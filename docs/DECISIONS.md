@@ -2,7 +2,7 @@
 
 ## ADR-001: 废弃 Node.js 调用 Python 子进程，全面转向纯 TypeScript
 - **背景**: 旧版通过 `spawn('python', ...)` 调用 `lib/ex-skill/tools/*.py`，但该目录在仓库中缺失且强依赖本机 Python 环境，导致 `ENOENT` 崩溃与 CI 不可测。
-- **决策**: 全部迁移为纯 TypeScript 模块（解析器、5 阶段蒸馏管线、Prompt 模板库与仓储层）。
+- **决策**: 全部迁移为纯 TypeScript 模块（解析器、多阶段蒸馏管线——当前为 8 个 `DistillStageId` 阶段：`parse` / `profile` / `analysis` / `persona` / `memories` / `soul` / `offline` / `save`、Prompt 模板库与仓储层）。
 - **收益**: 零外部运行时依赖、完整类型安全、Vitest 直接单测覆盖、Vercel/Docker/CI 一致运行。
 
 ## ADR-002: 采用统一存储仓储层（本地结构化文件默认 + MongoDB 可选）

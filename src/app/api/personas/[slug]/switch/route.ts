@@ -1,29 +1,19 @@
 import { NextResponse } from 'next/server';
-import { withAuth, AuthenticatedRequest } from '@/lib/auth/middleware';
-import { connectDB } from '@/lib/db/mongodb';
-import Persona from '@/lib/db/models/Persona';
+import { withOptionalAuth, OptionalAuthRequest } from '@/lib/auth/middleware';
+import { storageRepo } from '@/lib/storage/repository';
 import { personaManager } from '@/lib/persona/manager';
 import { contextIsolation } from '@/lib/persona/isolation';
 
-export const POST = withAuth(
+export const POST = withOptionalAuth(
   async (
-    req: AuthenticatedRequest,
+    req: OptionalAuthRequest,
     { params }: { params: Promise<{ slug: string }> }
   ) => {
     try {
       const { slug } = await params;
-      const userId = req.user?.userId;
+      const userId = req.user?.userId || 'local-user';
 
-      if (!userId) {
-        return NextResponse.json(
-          { success: false, error: { code: '1001', message: '未授权' } },
-          { status: 401 }
-        );
-      }
-
-      await connectDB();
-
-      const persona = await Persona.findOne({ slug, userId });
+      const persona = await storageRepo.getPersona(slug);
 
       if (!persona) {
         return NextResponse.json(
@@ -37,7 +27,7 @@ export const POST = withAuth(
         slug,
         persona.name,
         persona.personaMd,
-        persona.emotionState
+        persona.emotionState as unknown as Record<string, unknown>
       );
 
       const isolatedContext = contextIsolation.createContext(userId, slug);
@@ -49,15 +39,15 @@ export const POST = withAuth(
         persona: {
           slug: persona.slug,
           name: persona.name,
-          profile: persona.profile
+          profile: persona.profile,
         },
         emotionState: {
           primaryEmotion: emotionState.primary,
           intensity: emotionState.intensity,
           pleasure: emotionState.pleasure,
-          arousal: emotionState.arousal
+          arousal: emotionState.arousal,
         },
-        conversationId: isolatedContext.conversationId
+        conversationId: isolatedContext.conversationId,
       });
     } catch (error: unknown) {
       console.error('Switch persona error:', error);

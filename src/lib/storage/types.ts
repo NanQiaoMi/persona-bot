@@ -55,6 +55,8 @@ export interface PersonaEmotionSnapshot {
   sulking?: SulkingState;
   /** 最近若干轮 PAD 向量（最多 5 条），用于跨轮计算情绪新颖度与走势 */
   recentPad?: Array<{ p: number; a: number; d: number }>;
+  /** 情绪状态乐观并发版本号，每次写入递增 */
+  version?: number;
 }
 
 export interface CorrectionItem {
@@ -72,6 +74,10 @@ export interface PersonaRecord {
   version: string;
   isPreset?: boolean;
   isMaster?: boolean;
+  /** 归属用户 ID（内置预设为 null，未认领/本地单用户模式可为 undefined 或 null） */
+  ownerId?: string | null;
+  /** 情绪与好感度乐观并发版本号，每次情绪更新递增 */
+  emotionVersion?: number;
   defaultMode: PersonaMode;
   profile: PersonaProfile;
   personaMd: string;

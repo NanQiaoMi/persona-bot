@@ -1,45 +1,313 @@
-import { beginInflight, endInflight, inflightKey } from '@/lib/chat/inflight';
+import {
+  endInflight,
+  inflightKey,
+  touchInflight,
+  tryBeginInflight,
+} from '@/lib/chat/inflight';
 import { executeGroupTurn } from '@/lib/group/group-orchestrator';
 import { executeMasterBotTurn } from '@/lib/grok/master-orchestrator';
 import { executeGrokChatTurn, StreamEvent } from '@/lib/grok/stream-orchestrator';
+import {
+  BodyTooLargeError,
+  InvalidJsonBodyError,
+  readJsonWithLimit,
+} from '@/lib/http/body-limit';
 import { enqueueNewMediaCards } from '@/lib/media/media-jobs';
-import type { ConversationMessage } from '@/lib/storage/types';
+import type { ConversationMessage, PersonaMode } from '@/lib/storage/types';
 
 export const dynamic = 'force-dynamic';
 
+const MAX_STREAM_BODY_BYTES = 2 * 1024 * 1024; // 2MB
+const MAX_MESSAGES_COUNT = 200;
+const MAX_MESSAGE_CONTENT_LENGTH = 50_000;
+const MAX_MULTIMODAL_PARTS = 16;
+const INFLIGHT_HEARTBEAT_MS = 30_000;
+
+export type StreamErrorCode =
+  | 'UPSTREAM_AUTH'
+  | 'UPSTREAM_RATE_LIMIT'
+  | 'TIMEOUT'
+  | 'CHANNEL_BUSY'
+  | 'INVALID_INPUT'
+  | 'INTERNAL_ERROR';
+
+export interface SafeStreamErrorPayload {
+  code: StreamErrorCode;
+  message: string;
+  retryable: boolean;
+}
+
+function jsonErrorResponse(
+  status: number,
+  code: string,
+  message: string,
+  retryable: boolean
+): Response {
+  return new Response(
+    JSON.stringify({ code, error: message, message, retryable }),
+    { status, headers: { 'Content-Type': 'application/json' } }
+  );
+}
+
+/**
+ * 将任意异常映射为可安全暴露给前端的结构化错误契约，绝不透出堆栈、路径或 Key
+ */
+export function classifyStreamError(err: unknown): SafeStreamErrorPayload {
+  const name = err instanceof Error ? err.name : '';
+  const rawMessage = err instanceof Error ? err.message : '';
+  const status =
+    typeof err === 'object' && err !== null && 'status' in err
+      ? Number((err as { status?: unknown }).status)
+      : NaN;
+
+  if (
+    status === 401 ||
+    status === 403 ||
+    /\b(401|403)\b|unauthoriz|invalid[_\s-]?api[_\s-]?key|auth/i.test(rawMessage)
+  ) {
+    return {
+      code: 'UPSTREAM_AUTH',
+      message: '模型接口鉴权失败，请检查 API Key 配置后重试',
+      retryable: false,
+    };
+  }
+
+  if (status === 429 || /\b429\b|rate[\s_-]?limit|too many requests/i.test(rawMessage)) {
+    return {
+      code: 'UPSTREAM_RATE_LIMIT',
+      message: '模型接口暂时触发限流，请稍后再试',
+      retryable: true,
+    };
+  }
+
+  if (
+    name === 'TimeoutError' ||
+    status === 408 ||
+    status === 504 ||
+    /timeout|timed out|\b(408|504)\b/i.test(rawMessage)
+  ) {
+    return {
+      code: 'TIMEOUT',
+      message: '回复生成超时，请稍后重试',
+      retryable: true,
+    };
+  }
+
+  if (status === 409 || /CHANNEL_BUSY/i.test(rawMessage)) {
+    return {
+      code: 'CHANNEL_BUSY',
+      message: '当前对话仍在生成中，请稍候完成后再发送',
+      retryable: true,
+    };
+  }
+
+  if (
+    err instanceof InvalidJsonBodyError ||
+    status === 400 ||
+    /角色不存在|invalid|missing/i.test(rawMessage)
+  ) {
+    return {
+      code: 'INVALID_INPUT',
+      message: '请求参数无效或目标角色不存在，请刷新后重试',
+      retryable: false,
+    };
+  }
+
+  return {
+    code: 'INTERNAL_ERROR',
+    message: '生成回复时遇到临时异常，请稍后重试',
+    retryable: true,
+  };
+}
+
+interface NormalizedInputMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  imageUrl?: string;
+  timestamp?: string;
+}
+
+function validateAndNormalizeMessages(
+  raw: unknown
+): { ok: true; messages: NormalizedInputMessage[] } | { ok: false; message: string } {
+  if (!Array.isArray(raw)) {
+    return { ok: false, message: 'messages 必须是数组' };
+  }
+  if (raw.length > MAX_MESSAGES_COUNT) {
+    return { ok: false, message: `messages 条数超过上限（最多 ${MAX_MESSAGES_COUNT} 条）` };
+  }
+
+  const normalized: NormalizedInputMessage[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return { ok: false, message: `messages[${i}] 必须是对象` };
+    }
+    const obj = item as Record<string, unknown>;
+    if (obj.role !== 'user' && obj.role !== 'assistant') {
+      return { ok: false, message: `messages[${i}].role 仅支持 user 或 assistant` };
+    }
+
+    if (obj.imageUrl !== undefined && obj.imageUrl !== null && typeof obj.imageUrl !== 'string') {
+      return { ok: false, message: `messages[${i}].imageUrl 必须是字符串` };
+    }
+    if (obj.timestamp !== undefined && obj.timestamp !== null && typeof obj.timestamp !== 'string') {
+      return { ok: false, message: `messages[${i}].timestamp 必须是字符串` };
+    }
+
+    let textContent = '';
+    let derivedImageUrl = typeof obj.imageUrl === 'string' ? obj.imageUrl : undefined;
+
+    if (typeof obj.content === 'string') {
+      if (obj.content.length > MAX_MESSAGE_CONTENT_LENGTH) {
+        return { ok: false, message: `messages[${i}].content 超过长度限制` };
+      }
+      textContent = obj.content;
+    } else if (Array.isArray(obj.content)) {
+      if (obj.content.length > MAX_MULTIMODAL_PARTS) {
+        return { ok: false, message: `messages[${i}].content 多模态片段过多` };
+      }
+      const textParts: string[] = [];
+      for (const part of obj.content) {
+        if (!part || typeof part !== 'object' || Array.isArray(part)) {
+          return { ok: false, message: `messages[${i}].content 包含非法多模态片段` };
+        }
+        const p = part as Record<string, unknown>;
+        if (p.type === 'text' && typeof p.text === 'string') {
+          textParts.push(p.text);
+        } else if (
+          p.type === 'image_url' &&
+          p.image_url &&
+          typeof p.image_url === 'object' &&
+          typeof (p.image_url as { url?: unknown }).url === 'string'
+        ) {
+          if (!derivedImageUrl) {
+            derivedImageUrl = (p.image_url as { url: string }).url;
+          }
+        } else {
+          return { ok: false, message: `messages[${i}].content 包含不支持的片段类型` };
+        }
+      }
+      textContent = textParts.join('\n');
+      if (textContent.length > MAX_MESSAGE_CONTENT_LENGTH) {
+        return { ok: false, message: `messages[${i}].content 文本总长度超过限制` };
+      }
+    } else {
+      return { ok: false, message: `messages[${i}].content 必须是字符串或合法多模态数组` };
+    }
+
+    normalized.push({
+      role: obj.role,
+      content: textContent,
+      imageUrl: derivedImageUrl,
+      timestamp: typeof obj.timestamp === 'string' ? obj.timestamp : undefined,
+    });
+  }
+
+  return { ok: true, messages: normalized };
+}
+
 /** 末尾连续的用户消息（连发合并后一起发来的那几条） */
 function trailingUserTurns(
-  messages: unknown
+  messages: NormalizedInputMessage[]
 ): Array<{ content: string; imageUrl?: string; timestamp?: string }> {
-  if (!Array.isArray(messages)) return [];
   const out: Array<{ content: string; imageUrl?: string; timestamp?: string }> = [];
   for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const m = messages[i] as { role?: string; content?: unknown; imageUrl?: unknown; timestamp?: unknown };
-    if (m?.role !== 'user') break;
+    const m = messages[i];
+    if (m.role !== 'user') break;
     out.unshift({
-      content: typeof m.content === 'string' ? m.content : '',
-      imageUrl: typeof m.imageUrl === 'string' ? m.imageUrl : undefined,
-      timestamp: typeof m.timestamp === 'string' ? m.timestamp : undefined,
+      content: m.content,
+      imageUrl: m.imageUrl,
+      timestamp: m.timestamp,
     });
   }
   return out.slice(-6);
 }
 
 export async function POST(request: Request) {
+  let rawBody: unknown;
   try {
-    const body = await request.json();
+    rawBody = await readJsonWithLimit(request, MAX_STREAM_BODY_BYTES);
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) {
+      return jsonErrorResponse(413, 'INVALID_INPUT', err.message, false);
+    }
+    if (err instanceof InvalidJsonBodyError) {
+      return jsonErrorResponse(400, 'INVALID_INPUT', err.message, false);
+    }
+    const safeErr = classifyStreamError(err);
+    return jsonErrorResponse(400, safeErr.code, safeErr.message, false);
+  }
 
-    const isGroupTurn = typeof body?.groupId === 'string' && body.groupId.trim() !== '';
-    if (!isGroupTurn && (!body?.slug || !Array.isArray(body?.messages))) {
-      return new Response(
-        JSON.stringify({ error: 'Missing slug or messages' }),
-        { status: 400, headers: { 'Content-Type': 'application/json' } }
-      );
+  try {
+    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+      return jsonErrorResponse(400, 'INVALID_INPUT', '请求体必须是 JSON 对象', false);
+    }
+    const body = rawBody as Record<string, unknown>;
+
+    const groupId = typeof body.groupId === 'string' ? body.groupId.trim() : '';
+    const isGroupTurn = groupId !== '';
+    const slug = typeof body.slug === 'string' ? body.slug.trim() : '';
+
+    if (!isGroupTurn && !slug) {
+      return jsonErrorResponse(400, 'INVALID_INPUT', '缺少目标角色 slug', false);
+    }
+    if (slug.length > 128 || groupId.length > 128) {
+      return jsonErrorResponse(400, 'INVALID_INPUT', '频道标识长度超出限制', false);
+    }
+
+    let normalizedMessages: NormalizedInputMessage[] = [];
+    if (!isGroupTurn || body.messages !== undefined) {
+      const validation = validateAndNormalizeMessages(body.messages);
+      if (!validation.ok) {
+        return jsonErrorResponse(400, 'INVALID_INPUT', validation.message, false);
+      }
+      normalizedMessages = validation.messages;
+    }
+
+    const key = inflightKey({ slug: slug || undefined, groupId: isGroupTurn ? groupId : undefined });
+    let token = '';
+    if (key) {
+      const lease = tryBeginInflight(key, isGroupTurn ? '群里有人' : '');
+      if (!lease.acquired) {
+        return jsonErrorResponse(
+          409,
+          'CHANNEL_BUSY',
+          '当前对话仍在生成中，请稍候完成后再发送',
+          true
+        );
+      }
+      token = lease.token;
     }
 
     const encoder = new TextEncoder();
-    // 你中途切走时连接会断开：之后的推送直接丢弃并跳过打字等待，但生成与存档照常进行到底
+    const streamAbortController = new AbortController();
+    // 你中途切走时连接会断开：之后的推送直接丢弃，同时通知上游中止生成以节省计费
     let clientGone = false;
+
+    const onRequestAbort = () => {
+      clientGone = true;
+      streamAbortController.abort();
+    };
+    if (request.signal) {
+      if (request.signal.aborted) {
+        onRequestAbort();
+      } else {
+        request.signal.addEventListener('abort', onRequestAbort, { once: true });
+      }
+    }
+
+    const mentionedSlug =
+      typeof body.mentionedSlug === 'string' && body.mentionedSlug.trim()
+        ? body.mentionedSlug.trim()
+        : undefined;
+    const mode = typeof body.mode === 'string' ? (body.mode as PersonaMode) : undefined;
+    const thinkMode = typeof body.thinkMode === 'boolean' ? body.thinkMode : undefined;
+    const deepSearch = typeof body.deepSearch === 'boolean' ? body.deepSearch : undefined;
+    const requestPhoto = typeof body.requestPhoto === 'boolean' ? body.requestPhoto : undefined;
+    const requestSticker = typeof body.requestSticker === 'boolean' ? body.requestSticker : undefined;
+    const modelId = typeof body.modelId === 'string' ? body.modelId : undefined;
+    const kickoff = Boolean(body.kickoff);
 
     const stream = new ReadableStream({
       async start(controller) {
@@ -50,7 +318,21 @@ export async function POST(request: Request) {
             if (m?.id) collectedMessages.set(m.id, m);
           }
         };
+
+        const heartbeatTimer =
+          key && token
+            ? setInterval(() => {
+                touchInflight(key, token);
+              }, INFLIGHT_HEARTBEAT_MS)
+            : null;
+        if (heartbeatTimer && typeof heartbeatTimer.unref === 'function') {
+          heartbeatTimer.unref();
+        }
+
         const sendEvent = (event: StreamEvent) => {
+          if (key && token) {
+            touchInflight(key, token);
+          }
           if (event.type === 'message_part' && event.message) {
             recordMessages([event.message]);
           } else if (event.type === 'done') {
@@ -64,63 +346,71 @@ export async function POST(request: Request) {
             controller.enqueue(encoder.encode(payload));
           } catch {
             clientGone = true;
+            streamAbortController.abort();
           }
         };
-        const key = inflightKey({ slug: body.slug, groupId: isGroupTurn ? body.groupId : undefined });
-        const token = key ? beginInflight(key, isGroupTurn ? '群里有人' : '') : '';
 
         try {
           const payload = {
-            slug: body.slug,
-            mentionedSlug: body.mentionedSlug,
-            messages: body.messages,
-            mode: body.mode,
-            thinkMode: body.thinkMode,
-            deepSearch: body.deepSearch,
-            requestPhoto: body.requestPhoto,
-            requestSticker: body.requestSticker,
-            modelId: body.modelId,
-            shouldSkipDelays: () => clientGone,
+            slug,
+            mentionedSlug,
+            messages: normalizedMessages,
+            mode,
+            thinkMode,
+            deepSearch,
+            requestPhoto,
+            requestSticker,
+            modelId,
+            shouldSkipDelays: () => clientGone || streamAbortController.signal.aborted,
+            signal: streamAbortController.signal,
           };
 
           if (isGroupTurn) {
-            const last = Array.isArray(body.messages)
-              ? body.messages[body.messages.length - 1]
-              : undefined;
+            const last =
+              normalizedMessages.length > 0
+                ? normalizedMessages[normalizedMessages.length - 1]
+                : undefined;
             await executeGroupTurn(
               {
-                groupId: body.groupId,
-                userText: body.kickoff ? undefined : last?.content,
-                userTurns: body.kickoff ? undefined : trailingUserTurns(body.messages),
-                imageUrl: body.kickoff ? undefined : last?.imageUrl,
+                groupId,
+                userText: kickoff ? undefined : last?.content,
+                userTurns: kickoff ? undefined : trailingUserTurns(normalizedMessages),
+                imageUrl: kickoff ? undefined : last?.imageUrl,
                 timestamp: last?.timestamp,
-                mode: body.mode,
-                modelId: body.modelId,
-                kickoff: Boolean(body.kickoff),
-                shouldSkipDelays: () => clientGone,
+                mode,
+                modelId,
+                kickoff,
+                shouldSkipDelays: () => clientGone || streamAbortController.signal.aborted,
               },
               sendEvent
             );
-          } else if (body.slug === 'master-bot' && !body.mentionedSlug) {
+          } else if (slug === 'master-bot' && !mentionedSlug) {
             await executeMasterBotTurn(payload, sendEvent);
           } else {
             await executeGrokChatTurn(payload, sendEvent);
           }
         } catch (err) {
-          const message = err instanceof Error ? err.message : 'Stream execution failed';
-          try {
-            controller.enqueue(
-              encoder.encode(`event: error\ndata: ${JSON.stringify({ error: message })}\n\n`)
-            );
-          } catch {
-            // 连接已断开
+          const safeErr = classifyStreamError(err);
+          console.error('[chat/stream] turn execution error:', safeErr.code);
+          if (!clientGone) {
+            try {
+              controller.enqueue(
+                encoder.encode(
+                  `event: error\ndata: ${JSON.stringify({ type: 'error', ...safeErr })}\n\n`
+                )
+              );
+            } catch {
+              // 连接已断开
+            }
           }
         } finally {
-          if (key) endInflight(key, token);
+          if (heartbeatTimer) clearInterval(heartbeatTimer);
+          request.signal?.removeEventListener('abort', onRequestAbort);
+          if (key && token) endInflight(key, token);
           // 照片 / 表情包由服务端开始生成：你中途切走或刷新也不会卡在「正在拍照」
           void enqueueNewMediaCards({
-            slug: body.slug,
-            groupId: isGroupTurn ? body.groupId : undefined,
+            slug,
+            groupId: isGroupTurn ? groupId : undefined,
             messages: Array.from(collectedMessages.values()),
           }).catch(() => {});
           try {
@@ -132,6 +422,7 @@ export async function POST(request: Request) {
       },
       cancel() {
         clientGone = true;
+        streamAbortController.abort();
       },
     });
 
@@ -143,10 +434,8 @@ export async function POST(request: Request) {
       },
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Invalid request';
-    return new Response(JSON.stringify({ error: message }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    const safeErr = classifyStreamError(error);
+    console.error('[chat/stream] request error:', safeErr.code);
+    return jsonErrorResponse(500, safeErr.code, safeErr.message, safeErr.retryable);
   }
 }

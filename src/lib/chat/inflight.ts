@@ -6,12 +6,24 @@ export interface InflightInfo {
   key: string;
   label: string;
   startedAt: string;
+  lastTouchedAt: string;
+  ttlMs: number;
   token: string;
 }
+
+export interface TryBeginInflightOptions {
+  ttlMs?: number;
+  now?: number;
+}
+
+export type TryBeginInflightResult =
+  | { acquired: true; token: string; info: InflightInfo }
+  | { acquired: false; existing: InflightInfo };
 
 type Registry = Map<string, InflightInfo>;
 
 const GLOBAL_KEY = '__personabotInflight';
+export const DEFAULT_INFLIGHT_TTL_MS = 3 * 60_000;
 
 function registry(): Registry {
   const g = globalThis as unknown as Record<string, Registry | undefined>;
@@ -26,10 +38,61 @@ export function inflightKey(params: { slug?: string; groupId?: string }): string
   return null;
 }
 
-export function beginInflight(key: string, label: string): string {
-  const token = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-  registry().set(key, { key, label, startedAt: new Date().toISOString(), token });
+function createToken(): string {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function beginInflight(key: string, label: string, options?: TryBeginInflightOptions): string {
+  const now = options?.now ?? Date.now();
+  const ttlMs = options?.ttlMs ?? DEFAULT_INFLIGHT_TTL_MS;
+  const iso = new Date(now).toISOString();
+  const token = createToken();
+  registry().set(key, {
+    key,
+    label,
+    startedAt: iso,
+    lastTouchedAt: iso,
+    ttlMs,
+    token,
+  });
   return token;
+}
+
+/**
+ * 互斥获取频道生成租约：若同频道已有未过期的活跃生成回合，返回 acquired: false；
+ * 否则登记并返回新 token。
+ */
+export function tryBeginInflight(
+  key: string,
+  label: string,
+  options?: TryBeginInflightOptions
+): TryBeginInflightResult {
+  const now = options?.now ?? Date.now();
+  const existing = getInflight(key, now);
+  if (existing) {
+    return { acquired: false, existing };
+  }
+  const ttlMs = options?.ttlMs ?? DEFAULT_INFLIGHT_TTL_MS;
+  const iso = new Date(now).toISOString();
+  const token = createToken();
+  const info: InflightInfo = {
+    key,
+    label,
+    startedAt: iso,
+    lastTouchedAt: iso,
+    ttlMs,
+    token,
+  };
+  registry().set(key, info);
+  return { acquired: true, token, info };
+}
+
+/** 续期心跳：仅当 token 匹配当前租约时刷新 lastTouchedAt，防止长回复被误判过期 */
+export function touchInflight(key: string, token: string, now = Date.now()): boolean {
+  const current = registry().get(key);
+  if (!current || current.token !== token) return false;
+  current.lastTouchedAt = new Date(now).toISOString();
+  return true;
 }
 
 /** 只结束自己登记的那一次（避免较早的一轮把较新的一轮标记成结束） */
@@ -38,13 +101,19 @@ export function endInflight(key: string, token: string): void {
   if (current && current.token === token) registry().delete(key);
 }
 
-/** 超过 3 分钟还没结束的登记视为异常残留，不再报告为生成中 */
+/** 超过租约 TTL（默认 3 分钟）未续期的登记视为异常残留，不再报告为生成中 */
 export function getInflight(key: string, now = Date.now()): InflightInfo | null {
   const info = registry().get(key);
   if (!info) return null;
-  if (now - new Date(info.startedAt).getTime() > 3 * 60_000) {
+  const refTime = new Date(info.lastTouchedAt || info.startedAt).getTime();
+  const ttl = Number.isFinite(info.ttlMs) && info.ttlMs > 0 ? info.ttlMs : DEFAULT_INFLIGHT_TTL_MS;
+  if (now - refTime > ttl) {
     registry().delete(key);
     return null;
   }
   return info;
+}
+
+export function isInflight(key: string, now = Date.now()): boolean {
+  return Boolean(getInflight(key, now));
 }
