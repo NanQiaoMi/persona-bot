@@ -37,6 +37,10 @@ import CreateBotModal from "./CreateBotModal";
 import CreateGroupModal from "./CreateGroupModal";
 import LeftSidebar from "./LeftSidebar";
 import RightInspector from "./RightInspector";
+import StreamNoticeBar, { type StreamNotice } from "./StreamNoticeBar";
+import { draftKey, readDrafts, writeDraft, type DraftMap } from "@/lib/chat/drafts";
+import { needsSettingsFix } from "@/lib/llm/upstream-error";
+import { showToast } from "@/lib/ui/feedback";
 import SplashScreen, { shouldShowSplash } from "./SplashScreen";
 
 interface GrokWorkspaceProps {
@@ -73,21 +77,29 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
     [activeSlug, personaBySlug, personas]
   );
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
-  const [draftsBySlug, setDraftsBySlug] = useState<Record<string, string>>({});
-  const input = draftsBySlug[activeSlug] || "";
+  const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<DraftMap>({});
+  const currentDraftKey = draftKey({ slug: activeSlug, groupId: activeGroupId });
+  const input = drafts[currentDraftKey] || "";
+  // 挂载后再读本机草稿，避免与服务端渲染的内容不一致；期间已经打的字优先
+  useEffect(() => {
+    queueMicrotask(() => setDrafts((prev) => ({ ...readDrafts(), ...prev })));
+  }, []);
   // 侧栏只显示「其它会话」的草稿：当前会话打字时这份数据不变，侧栏就不用跟着重画
   const otherDraftsKey = JSON.stringify(
-    Object.entries(draftsBySlug).filter(([slug, text]) => slug !== activeSlug && text.trim())
+    Object.entries(drafts).filter(([key, text]) => key !== currentDraftKey && text.trim())
   );
-  const sidebarDrafts = useMemo<Record<string, string>>(
+  const sidebarDrafts = useMemo<DraftMap>(
     () => Object.fromEntries(JSON.parse(otherDraftsKey) as [string, string][]),
     [otherDraftsKey]
   );
+  const setDraft = useCallback((key: string, val: string) => {
+    setDrafts((prev) => ({ ...prev, [key]: val }));
+    writeDraft(key, val);
+  }, []);
   const setInput = useCallback(
-    (val: string) => {
-      setDraftsBySlug((prev) => ({ ...prev, [activeSlug]: val }));
-    },
-    [activeSlug]
+    (val: string) => setDraft(currentDraftKey, val),
+    [currentDraftKey, setDraft]
   );
   const [thinkMode, setThinkMode] = useState(true);
   const [deepSearch, setDeepSearch] = useState(false);
@@ -114,32 +126,25 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
   const [growthNoticeBySlug, setGrowthNoticeBySlug] = useState<
     Record<string, string | null>
   >({});
-  const [streamNotice, setStreamNotice] = useState<{
-    kind: "error" | "degraded";
-    code?: string;
-    message: string;
-    retryable?: boolean;
-  } | null>(null);
+  const activeSlugRef = useRef(activeSlug);
+  const activeGroupIdRef = useRef<string | null>(null);
+  // channel：出错的是哪个聊天。切到别处后仍可看到提示，但不能在别的聊天里重试
+  const [streamNotice, setStreamNotice] = useState<(StreamNotice & { channel: string }) | null>(null);
   const streamNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const showStreamNotice = useCallback(
-    (notice: {
-      kind: "error" | "degraded";
-      code?: string;
-      message: string;
-      retryable?: boolean;
-    }) => {
-      if (streamNoticeTimerRef.current) {
-        clearTimeout(streamNoticeTimerRef.current);
-        streamNoticeTimerRef.current = null;
-      }
-      setStreamNotice(notice);
-      streamNoticeTimerRef.current = setTimeout(() => {
-        setStreamNotice(null);
-        streamNoticeTimerRef.current = null;
-      }, 8000);
-    },
-    []
-  );
+  const showStreamNotice = useCallback((notice: StreamNotice) => {
+    if (streamNoticeTimerRef.current) clearTimeout(streamNoticeTimerRef.current);
+    streamNoticeTimerRef.current = null;
+    setStreamNotice({
+      ...notice,
+      channel: draftKey({ slug: activeSlugRef.current, groupId: activeGroupIdRef.current }),
+    });
+    // 要去设置里改的问题一直显示到你处理或关掉；临时问题几秒后自动消失
+    if (needsSettingsFix(notice.code)) return;
+    streamNoticeTimerRef.current = setTimeout(() => {
+      setStreamNotice(null);
+      streamNoticeTimerRef.current = null;
+    }, 8000);
+  }, []);
   const [unreadMomentsBySlug, setUnreadMomentsBySlug] = useState<
     Record<string, boolean>
   >({});
@@ -155,7 +160,6 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
   const followupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const idleNudgeCountRef = useRef<number>(0);
-  const activeSlugRef = useRef(activeSlug);
   // 已经加载好聊天记录的单聊角色：刚切换、新记录还没到之前不允许发送，防止把上一个角色的消息当上下文发出去
   const loadedChannelSlugRef = useRef<string | null>(null);
   const streamingRef = useRef(false);
@@ -166,11 +170,9 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
   const messagesRef = useRef<ConversationMessage[]>([]);
   const inputRef = useRef("");
   const [groups, setGroups] = useState<GroupChat[]>([]);
-  const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
   // 刚点进群、群消息还没拉回来：主区域只显示群加载骨架，不能闪出 bot 的欢迎页
   const [groupLoadingId, setGroupLoadingId] = useState<string | null>(null);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
-  const activeGroupIdRef = useRef<string | null>(null);
   const activeGroup = activeGroupId
     ? groups.find((g) => g.id === activeGroupId) || null
     : null;
@@ -1339,10 +1341,14 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
 
   const handleDeleteGroup = async (groupId: string) => {
     try {
-      await fetch(`/api/groups/${encodeURIComponent(groupId)}`, { method: "DELETE" });
+      const res = await fetch(`/api/groups/${encodeURIComponent(groupId)}`, { method: "DELETE" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
     } catch (err) {
       console.error("Failed to delete group:", err);
+      showToast("删除群聊失败，请稍后重试", "error");
+      return;
     }
+    setDraft(draftKey({ slug: "master-bot", groupId }), "");
     if (activeGroupIdRef.current === groupId) {
       handleSelectPersona("master-bot");
     }
@@ -1975,7 +1981,6 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
     );
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
-    setInput("");
     await runStreamRequest(nextHistory, activeMode, {
       deepSearchOverride: options?.deepSearch,
     });
@@ -2243,6 +2248,7 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
         </>
       )}
 
+      <div className="relative flex min-w-0 flex-1">
       <ChatStage
         onRetryMedia={handleRetryMedia}
         persona={displayPersona}
@@ -2301,6 +2307,40 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
           });
         }}
       />
+
+      {streamNotice && (
+        <StreamNoticeBar
+          notice={streamNotice}
+          onRetry={
+            streamNotice.retryable &&
+            !streaming &&
+            messages.length > 0 &&
+            streamNotice.channel === currentDraftKey &&
+            // 群里已经有人用离线话术接过话时，没有可以重发的内容
+            (!activeGroupId || messages[messages.length - 1].role === "user")
+              ? () => {
+                  setStreamNotice(null);
+                  const lastIdx = messages.length - 1;
+                  if (messages[lastIdx]?.role === "assistant" && !activeGroupIdRef.current) {
+                    void handleRegenerate(lastIdx);
+                  } else {
+                    void runStreamRequest(messages, activeMode);
+                  }
+                }
+              : undefined
+          }
+          onOpenSettings={
+            streamNotice.kind === "degraded" && needsSettingsFix(streamNotice.code)
+              ? () => {
+                  setStreamNotice(null);
+                  setShowSettings(true);
+                }
+              : undefined
+          }
+          onClose={() => setStreamNotice(null)}
+        />
+      )}
+      </div>
 
       {showInspector && (
         <>
@@ -2408,48 +2448,6 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
         isOpen={showSettings}
         onClose={() => setShowSettings(false)}
       />
-
-      {streamNotice && (
-        <div
-          role="alert"
-          aria-live="assertive"
-          className="fixed bottom-20 left-1/2 z-50 flex max-w-[min(92vw,520px)] -translate-x-1/2 items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-4 py-2.5 text-sm shadow-lg"
-        >
-          <span
-            className={
-              streamNotice.kind === "error"
-                ? "h-2 w-2 shrink-0 rounded-full bg-rose-500"
-                : "h-2 w-2 shrink-0 rounded-full bg-amber-500"
-            }
-          />
-          <span className="text-[var(--text-primary)]">{streamNotice.message}</span>
-          {streamNotice.retryable && !streaming && messages.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setStreamNotice(null);
-                const lastIdx = messages.length - 1;
-                if (messages[lastIdx]?.role === "assistant" && !activeGroupIdRef.current) {
-                  void handleRegenerate(lastIdx);
-                } else {
-                  void runStreamRequest(messages, activeMode);
-                }
-              }}
-              className="shrink-0 rounded-md bg-[var(--accent-primary)] px-2.5 py-1 text-xs font-medium text-white hover:opacity-90"
-            >
-              重试
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setStreamNotice(null)}
-            aria-label="关闭提示"
-            className="shrink-0 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-          >
-            ✕
-          </button>
-        </div>
-      )}
     </div>
     </>
   );

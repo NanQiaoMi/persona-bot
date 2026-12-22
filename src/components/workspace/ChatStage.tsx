@@ -19,6 +19,7 @@ import ThoughtSearchTrace from "./ThoughtSearchTrace";
 import ChatMessageList, { type LightboxMedia } from "./ChatMessageList";
 import { GrokMessageBody } from "./chat-message-body";
 import { useStableCallback } from "@/lib/hooks/use-stable-callback";
+import { buildConversationStarters } from "@/lib/persona/starters";
 import { computeRunTargetWidth } from "@/lib/chat/bubble-runs";
 
 interface StreamingState {
@@ -626,36 +627,7 @@ export default function ChatStage({
                         enableSearch: false,
                       },
                     ] as const)
-                  : ([
-                      {
-                        icon: "trend",
-                        title: "聊聊今天的热门新鲜事",
-                        sub: "实时翻一翻网上的最新动态给你锐评",
-                        text: "帮我联网整理一下今天全网最值得聊的科技圈热搜清单，用你的性格锐评一下",
-                        enableSearch: true,
-                      },
-                      {
-                        icon: "thought",
-                        title: "说说你现在心里在想啥",
-                        sub: "听听 TA 没直说出口的真实小想法",
-                        text: "说实话，你现在看到我打开这个窗口，心里第一反应是什么？",
-                        enableSearch: false,
-                      },
-                      {
-                        icon: "camera",
-                        title: "发张你那边的随手拍",
-                        sub: "看看 TA 此刻身边的日常画面",
-                        text: "发张你现在手边的随手拍给我看看呗",
-                        enableSearch: false,
-                      },
-                      {
-                        icon: "moon",
-                        title: "忙完了一天，求安慰",
-                        sub: "听几句贴合 TA 脾气的连环宽慰",
-                        text: "今天工作累麻了，快按你的脾气哄我两句",
-                        enableSearch: false,
-                      },
-                    ] as const)
+                  : buildConversationStarters(persona)
                 ).map((chip, idx) => (
                   <Fragment key={chip.title}>
                     {idx > 0 && (

@@ -1,4 +1,5 @@
 "use client";
+import { confirmDialog } from "@/lib/ui/feedback";
 import { thumbUrl } from "@/lib/media/thumb-url";
 
 import { useEffect, useState } from "react";
@@ -126,10 +127,13 @@ export default function WorldAssetsPanel({
     void mutate({ id, action });
   }
 
-  function remove(entry: WorldEntry) {
-    const ok = window.confirm(
-      `确定移除「${entry.name}」吗？之后如果又被反复提到，会重新出现在待确认里`
-    );
+  async function remove(entry: WorldEntry) {
+    const ok = await confirmDialog({
+      title: `移除「${entry.name}」？`,
+      description: "之后如果又被反复提到，会重新出现在待确认里。",
+      confirmText: "移除",
+      danger: true,
+    });
     if (!ok) return;
     void mutate({ id: entry.id, action: "delete" });
   }

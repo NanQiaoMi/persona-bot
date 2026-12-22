@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { writeDraft } from "@/lib/chat/drafts";
+import { confirmDialog, showToast } from "@/lib/ui/feedback";
 import type { BotCreatedCard } from "@/lib/storage/types";
 import BlobMascot from "./BlobMascot";
 import type { MascotShapeId } from "./mascot-palette";
@@ -27,14 +29,25 @@ export default function BotCreatedCardView({
 
   const handleUndo = async () => {
     if (undoing || gone) return;
-    if (!window.confirm(`撤销后会删除「${card.name}」和 TA 的聊天记录，确定吗？`)) return;
+    const ok = await confirmDialog({
+      title: `撤销「${card.name}」？`,
+      description: "会删除这个角色和 TA 的聊天记录。",
+      confirmText: "撤销并删除",
+      danger: true,
+    });
+    if (!ok) return;
     setUndoing(true);
     try {
       const res = await fetch(`/api/personas/${encodeURIComponent(card.slug)}`, { method: "DELETE" });
       if (res.ok) {
         setUndone(true);
+        writeDraft(card.slug, "");
         window.dispatchEvent(new Event(PERSONAS_CHANGED_EVENT));
+      } else {
+        showToast("撤销失败，请稍后重试", "error");
       }
+    } catch {
+      showToast("网络异常，撤销失败", "error");
     } finally {
       setUndoing(false);
     }

@@ -3,6 +3,8 @@
 import Link from "next/link";
 import LineIcon from "@/components/workspace/LineIcon";
 import { useEffect, useState } from "react";
+import { writeDraft } from "@/lib/chat/drafts";
+import { confirmDialog, showToast } from "@/lib/ui/feedback";
 import { PERSONA_MODES } from "@/lib/grok/persona-modes";
 import { PersonaMode, PersonaSummary } from "@/lib/storage/types";
 
@@ -53,7 +55,12 @@ export default function GalleryPage() {
   };
 
   const handleDelete = async (slug: string, name: string) => {
-    if (!confirm(`确定要删除角色「${name}」吗？`)) return;
+    const ok = await confirmDialog({
+      title: `删除角色「${name}」？`,
+      confirmText: "删除",
+      danger: true,
+    });
+    if (!ok) return;
     setDeleting(slug);
     try {
       const res = await fetch(
@@ -63,7 +70,13 @@ export default function GalleryPage() {
       const data = await res.json();
       if (data.success) {
         setPersonas((prev) => prev.filter((p) => p.slug !== slug));
+        writeDraft(slug, "");
+        showToast(`已删除「${name}」`);
+      } else {
+        showToast("删除失败，请稍后重试", "error");
       }
+    } catch {
+      showToast("网络异常，删除失败", "error");
     } finally {
       setDeleting(null);
     }

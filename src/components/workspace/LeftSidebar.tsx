@@ -1,5 +1,7 @@
 "use client";
 
+import { draftKey } from "@/lib/chat/drafts";
+import { confirmDialog } from "@/lib/ui/feedback";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { GroupChat, PersonaSummary } from "@/lib/storage/types";
@@ -437,6 +439,9 @@ function LeftSidebar({
                   <div className="space-y-0.5">
                     {groups.map((group) => {
                       const isActive = activeGroupId === group.id;
+                      const groupDraft = isActive
+                        ? ""
+                        : (draftsBySlug[draftKey({ slug: "master-bot", groupId: group.id })] || "").trim();
                       const members = group.memberSlugs
                         .map((slug) => personas.find((p) => p.slug === slug))
                         .filter((p): p is PersonaSummary => Boolean(p))
@@ -488,14 +493,17 @@ function LeftSidebar({
                               <div className="text-[12.5px] font-semibold tracking-[-0.008em] text-[var(--text-primary)] truncate">
                                 {group.name}
                               </div>
-                              {group.lastMessage && (
+                              {(groupDraft || group.lastMessage) && (
                                 <p className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
                                   {!isActive && (group.unreadCount || 0) > 0 && (
                                     <span className="text-[var(--text-muted)] tabular-nums">
                                       [{group.unreadCount}条]{" "}
                                     </span>
                                   )}
-                                  {group.lastMessage}
+                                  {groupDraft && (
+                                    <span className="mr-1 font-medium text-rose-500">[草稿]</span>
+                                  )}
+                                  {groupDraft || group.lastMessage}
                                 </p>
                               )}
                             </div>
@@ -516,13 +524,14 @@ function LeftSidebar({
                               title="删除群聊"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                if (
-                                  window.confirm(
-                                    "确定删除这个群聊吗？聊天记录也会一起删除"
-                                  )
-                                ) {
-                                  onDeleteGroup(group.id);
-                                }
+                                void confirmDialog({
+                                  title: `删除群聊「${group.name}」？`,
+                                  description: "聊天记录也会一起删除。",
+                                  confirmText: "删除",
+                                  danger: true,
+                                }).then((ok) => {
+                                  if (ok) onDeleteGroup(group.id);
+                                });
                               }}
                               className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full flex items-center justify-center text-[var(--text-muted)] opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-rose-500 hover:bg-rose-500/10 transition-interactive focus-ring cursor-pointer"
                             >

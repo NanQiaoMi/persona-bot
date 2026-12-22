@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { confirmDialog, showToast } from '@/lib/ui/feedback';
 
 interface InviteCode {
   id: string;
@@ -77,7 +78,8 @@ export default function InviteCodesPage() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('确定要删除这个邀请码吗？')) return;
+    const ok = await confirmDialog({ title: '删除这个邀请码？', confirmText: '删除', danger: true });
+    if (!ok) return;
 
     try {
       const token = localStorage.getItem('token');
@@ -91,9 +93,13 @@ export default function InviteCodesPage() {
     }
   };
 
-  const copyToClipboard = (code: string) => {
-    navigator.clipboard.writeText(code);
-    alert('已复制到剪贴板');
+  const copyToClipboard = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      showToast('已复制到剪贴板');
+    } catch {
+      showToast('复制失败，请手动选中复制', 'error');
+    }
   };
 
   if (loading) {
