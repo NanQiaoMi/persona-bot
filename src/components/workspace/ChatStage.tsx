@@ -1,15 +1,14 @@
 "use client";
 
+import type { StreamingState } from "@/lib/chat/stream-state";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import LineIcon from "./LineIcon";
 import {
   ConversationMessage,
-  MediaCard,
   PersonaMode,
   PersonaRecord,
   GroupChat,
   PersonaSummary,
-  SearchResultItem,
 } from "@/lib/storage/types";
 import BlobMascot, { getMascotConfigForPersona } from "./BlobMascot";
 import GrokComposer from "./GrokComposer";
@@ -21,19 +20,6 @@ import { GrokMessageBody } from "./chat-message-body";
 import { useStableCallback } from "@/lib/hooks/use-stable-callback";
 import { buildConversationStarters } from "@/lib/persona/starters";
 import { computeRunTargetWidth } from "@/lib/chat/bubble-runs";
-
-interface StreamingState {
-  isSearching: boolean;
-  searchQuery?: string;
-  searchResults?: SearchResultItem[];
-  statusText?: string;
-  thought: string;
-  thoughtDurationMs?: number;
-  isStreamingThought: boolean;
-  reply: string;
-  bursts?: string[];
-  mediaCards?: MediaCard[];
-}
 
 interface ChatStageProps {
   persona: PersonaRecord | null;
