@@ -96,6 +96,8 @@ export interface ChatTurnRequest {
   requestPhoto?: boolean;
   requestSticker?: boolean;
   modelId?: string;
+  /** 重新生成这一轮：新回复写入时换掉已存的旧回复；生成失败或被停止则旧回复原样保留 */
+  regenerate?: boolean;
   /** 群聊等场景：只生成回复，不写入单聊记录、不更新情绪与自进化 */
   skipPersistence?: boolean;
   /** 追加到系统提示词末尾的场景说明（如群聊规则） */
@@ -1078,6 +1080,16 @@ export function collectTrailingUserTurn(messages: ChatTurnRequest['messages']): 
   return trailing.length > 0 ? trailing.slice(-6) : [];
 }
 
+/**
+ * 重新生成时要换掉的旧回复：最后一条用户消息之后、TA 对这句话的全部回复（含延迟追发与轻敲）。
+ * TA 不为这句话、自己主动来找你的消息不算回复，保留。
+ */
+export function repliesToReplace(stored: ConversationMessage[]): ConversationMessage[] {
+  const lastUserIdx = stored.findLastIndex((m) => m.role === 'user');
+  if (lastUserIdx === -1) return [];
+  return stored.slice(lastUserIdx + 1).filter((m) => m.role === 'assistant' && !m.proactive);
+}
+
 /** 过滤掉已经存过的用户消息（重新生成、重试时客户端会把同一条再带上来） */
 export function filterUnsavedUserTurns<T extends { content: string; timestamp?: string }>(
   turns: T[],
@@ -1172,6 +1184,7 @@ export async function executeGrokChatTurn(
 
   // 先把你这轮的消息存下来：即使你中途切走、生成出错，你说过的话也不会丢
   const baseTs = Date.now();
+  let oldReplies: ConversationMessage[] = [];
   if (!req.skipPersistence) {
     const source = trailingUserTurns.length > 0 ? trailingUserTurns : [lastUserMsgObj];
     const stored = await storageRepo.getConversation(channelPersona.slug, 60);
@@ -1185,8 +1198,21 @@ export async function executeGrokChatTurn(
     }));
     if (fresh.length > 0) {
       await storageRepo.appendMessages(channelPersona.slug, fresh);
+    } else if (req.regenerate) {
+      oldReplies = repliesToReplace(stored);
     }
   }
+  const saveReply = async (message: ConversationMessage) => {
+    if (oldReplies.length === 0) {
+      await storageRepo.appendMessages(channelPersona.slug, [message]);
+      return;
+    }
+    // 这次没连上模型、只有离线话术：不拿它换掉原来的真回复
+    if (isDemoMode && !oldReplies.some((m) => m.isDemoMode)) return;
+    const ids = oldReplies.map((m) => m.id);
+    oldReplies = [];
+    await storageRepo.replaceReplies(channelPersona.slug, ids, [message]);
+  };
 
   // Stage 1: DeepSearch
   let searchResp: DeepSearchResponse | null = null;
@@ -1679,7 +1705,7 @@ export async function executeGrokChatTurn(
     newIntimacy,
     relationshipState
   );
-    await storageRepo.appendMessages(channelPersona.slug, [combinedMessage]);
+    await saveReply(combinedMessage);
     void runPostTurnPipeline({
     slug: persona.slug,
     conversationSlug: channelPersona.slug,
@@ -1838,7 +1864,7 @@ export async function executeGrokChatTurn(
     });
     // 每发出一段就存一段：你切走、刷新或生成中断时，已经发出的回复都还在
     if (!req.skipPersistence) {
-      await storageRepo.appendMessages(channelPersona.slug, [assistantMessages[i]]);
+      await saveReply(assistantMessages[i]);
     }
   }
 

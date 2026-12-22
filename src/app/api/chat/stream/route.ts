@@ -310,6 +310,7 @@ export async function POST(request: Request) {
     const requestSticker = typeof body.requestSticker === 'boolean' ? body.requestSticker : undefined;
     const modelId = typeof body.modelId === 'string' ? body.modelId : undefined;
     const kickoff = Boolean(body.kickoff);
+    const regenerate = body.regenerate === true;
 
     const stream = new ReadableStream({
       async start(controller) {
@@ -362,6 +363,7 @@ export async function POST(request: Request) {
             requestPhoto,
             requestSticker,
             modelId,
+            regenerate,
             shouldSkipDelays: () => clientGone || stopController.signal.aborted,
             signal: stopController.signal,
           };

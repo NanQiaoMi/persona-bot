@@ -1,5 +1,5 @@
 import type { ConversationMessage, PersonaMode } from "@/lib/storage/types";
-import { channelKey, requestStopTurn } from "@/lib/chat/switch-sync";
+import { channelKey, fetchChannelMessages, requestStopTurn } from "@/lib/chat/switch-sync";
 import { useEffect } from "react";
 import type { ChatChannel } from "./useChatChannel";
 import type { useDrafts } from "./useDrafts";
@@ -34,6 +34,8 @@ export function useSendMessage(
     runStreamRequestRef,
     setActiveMode,
     streamAbortRef,
+    streamSessionIdRef,
+    applyServerMessages,
     pendingLocalMsgsByChannelRef,
     activeSlug,
   } = channel;
@@ -165,8 +167,17 @@ export function useSendMessage(
       truncateIdx -= 1;
     }
     const truncated = messages.slice(0, truncateIdx);
-    setMessages(truncated);
-    await runStreamRequest(truncated, modeToUse);
+    if (truncated.length === 0) return;
+    const slug = activeSlugRef.current;
+    // TA 自己主动来找你的消息不是对这句话的回复，留在界面上
+    setMessages([...truncated, ...messages.slice(truncateIdx).filter((m) => m.proactive)]);
+    await runStreamRequest(truncated, modeToUse, { regenerate: true });
+    // 以服务端为准刷新一次：没生成成功时，原来的回复要重新显示出来
+    const sessionId = streamSessionIdRef.current;
+    const latest = await fetchChannelMessages({ slug });
+    if (latest && streamSessionIdRef.current === sessionId && activeSlugRef.current === slug && !activeGroupIdRef.current) {
+      applyServerMessages(channelKey({ slug }), latest, false);
+    }
   };
 
   const handleClearHistory = async () => {
