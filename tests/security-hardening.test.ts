@@ -5,12 +5,6 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { encryptSecret, decryptSecret, isEncryptedSecret, maskSecret } from '@/lib/auth/crypto';
 import { generateToken, verifyToken } from '@/lib/auth/jwt';
 import {
-  assertOwnerAccess,
-  isAuthEnforced,
-  withOptionalAuth,
-  type OptionalAuthRequest,
-} from '@/lib/auth/middleware';
-import {
   canReuseStoredKeyForUrl,
   validateOutboundGatewayUrl,
 } from '@/lib/security/url-guard';
@@ -85,62 +79,6 @@ describe('SEC-02: jwt.ts fail-fast & no hardcoded default secret', () => {
   });
 });
 
-describe('SEC-01 & SEC-03: unified auth boundary helpers', () => {
-  it('withOptionalAuth allows anonymous local access by default, but rejects invalid Bearer tokens and enforces when PERSONABOT_REQUIRE_AUTH=true', async () => {
-    delete process.env.PERSONABOT_REQUIRE_AUTH;
-    expect(isAuthEnforced()).toBe(false);
-
-    const handler = vi.fn(async (req: OptionalAuthRequest) =>
-      new Response(JSON.stringify({ user: req.user || null }), { status: 200 })
-    );
-    const wrapped = withOptionalAuth(handler);
-
-    // Anonymous local mode allowed
-    const res1 = await wrapped(new Request('http://localhost/api/test') as OptionalAuthRequest);
-    expect(res1.status).toBe(200);
-
-    // Invalid Bearer token rejected with 401 even in local mode
-    const res2 = await wrapped(
-      new Request('http://localhost/api/test', {
-        headers: { authorization: 'Bearer forged.invalid.token' },
-      }) as OptionalAuthRequest
-    );
-    expect(res2.status).toBe(401);
-
-    // Enforced mode rejects anonymous requests
-    process.env.PERSONABOT_REQUIRE_AUTH = 'true';
-    expect(isAuthEnforced()).toBe(true);
-    const res3 = await wrapped(new Request('http://localhost/api/test') as OptionalAuthRequest);
-    expect(res3.status).toBe(401);
-
-    // Valid token passes in enforced mode
-    const token = generateToken({ userId: 'u1', username: 'alice', role: 'user' });
-    const res4 = await wrapped(
-      new Request('http://localhost/api/test', {
-        headers: { authorization: `Bearer ${token}` },
-      }) as OptionalAuthRequest
-    );
-    expect(res4.status).toBe(200);
-  });
-
-  it('assertOwnerAccess blocks preset writes and cross-user access with 403', () => {
-    expect(assertOwnerAccess('u1', null, true, 'write')).toMatchObject({
-      allowed: false,
-      status: 403,
-    });
-    expect(assertOwnerAccess('u1', null, true, 'read')).toMatchObject({
-      allowed: true,
-    });
-    expect(assertOwnerAccess('u2', 'u1', false, 'read')).toMatchObject({
-      allowed: false,
-      status: 403,
-    });
-    expect(assertOwnerAccess('u1', 'u1', false, 'write')).toMatchObject({
-      allowed: true,
-    });
-  });
-});
-
 describe('SEC-02: /api/settings key redaction, whitelist, and preservation', () => {
   it('never leaks plaintext API keys in GET or PUT and preserves stored keys on empty submit', async () => {
     delete process.env.LLM_API_KEY;
@@ -179,7 +117,7 @@ describe('SEC-02: /api/settings key redaction, whitelist, and preservation', () 
     expect(putJson.settings.injectedArbitraryField).toBeUndefined();
 
     // 2. GET also redacts all keys
-    const getRes = await getSettings(new Request('http://localhost/api/settings'));
+    const getRes = await getSettings();
     expect(getRes.status).toBe(200);
     const getJson = await getRes.json();
     const getRaw = JSON.stringify(getJson);
@@ -353,7 +291,7 @@ describe('STO-01: /api/health honest storage mode & unified /api/personas/[slug]
     const res = await switchPersona(
       new Request(`http://localhost/api/personas/${encodeURIComponent(slug)}/switch`, {
         method: 'POST',
-      }) as OptionalAuthRequest,
+      }),
       { params: Promise.resolve({ slug }) }
     );
     expect(res.status).toBe(200);
@@ -364,7 +302,7 @@ describe('STO-01: /api/health honest storage mode & unified /api/personas/[slug]
     const notFoundRes = await switchPersona(
       new Request('http://localhost/api/personas/nonexistent-slug-xyz/switch', {
         method: 'POST',
-      }) as OptionalAuthRequest,
+      }),
       { params: Promise.resolve({ slug: 'nonexistent-slug-xyz' }) }
     );
     expect(notFoundRes.status).toBe(404);

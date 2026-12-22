@@ -31,6 +31,7 @@ PersonaBot 是一个将**真实聊天记录蒸馏人物灵魂（五层人格 + �
 ```bash
 npm install            # 安装依赖
 npm run dev            # 启动本地开发服务器 (http://localhost:3000)
+npm run dev:lan        # 允许同一 Wi-Fi 的手机访问（需口令，终端会显示）
 npm run lint           # ESLint 静态检查
 npm run typecheck      # TypeScript 类型检查
 npm test               # 运行 Vitest 自动化测试
