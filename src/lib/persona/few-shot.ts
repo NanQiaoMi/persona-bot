@@ -116,7 +116,7 @@ export function extractFewShotsFromCorrections(learned?: LearnedItem[]): Persona
   return results;
 }
 
-function lexicalOverlapScore(a: string, b: string): number {
+export function lexicalOverlapScore(a: string, b: string): number {
   const cleanA = (a || '').replace(/[\s，。,.！？!?\-—「」“”]/g, '');
   const cleanB = (b || '').replace(/[\s，。,.！？!?\-—「」“”]/g, '');
   if (!cleanA || !cleanB) return 0;
