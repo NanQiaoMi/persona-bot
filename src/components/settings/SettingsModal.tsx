@@ -6,6 +6,7 @@ import {
   LOCAL_GATEWAY_BASE_URL,
   LOCAL_IMAGE_MODELS,
 } from "@/lib/grok/models";
+import MediaCleanupPanel from "./MediaCleanupPanel";
 import { inferProvider } from "@/lib/settings/endpoint";
 import { RuntimeSettings, SearchResultItem } from "@/lib/storage/types";
 
@@ -454,7 +455,7 @@ export default function SettingsModal({
                     ? `已配置 ${keyStatus.llmApiKeyMasked || "******"}（留空保存将保留现有密钥）`
                     : "sk-... / 本地网关调用密钥（可留空尝试直连）"
                 }
-                className="flex-1 px-3 py-2 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-hairline,var(--border-subtle))] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--border-strong)] focus:ring-2 focus:ring-[var(--focus-ring-color,rgba(24,169,153,0.22))] transition-all duration-150"
+                className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-hairline,var(--border-subtle))] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--border-strong)] focus:ring-2 focus:ring-[var(--focus-ring-color,rgba(24,169,153,0.22))] transition-all duration-150"
               />
               <button
                 type="button"
@@ -682,7 +683,7 @@ export default function SettingsModal({
                   value={testQuery}
                   onChange={(e) => setTestQuery(e.target.value)}
                   placeholder="输入测试搜索词..."
-                  className="flex-1 px-2.5 py-1.5 rounded-lg bg-[var(--bg-primary)] border border-[var(--border-subtle)] text-xs"
+                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[var(--bg-primary)] border border-[var(--border-subtle)] text-xs"
                 />
                 <button
                   type="button"
@@ -707,6 +708,11 @@ export default function SettingsModal({
                 </div>
               )}
             </div>
+          </div>
+
+          <div className="space-y-2">
+            <h4 className="font-semibold text-[var(--text-primary)]">4. 图片占用与清理</h4>
+            <MediaCleanupPanel />
           </div>
 
           {statusMsg && (

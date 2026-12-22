@@ -241,67 +241,6 @@ export async function readResponseBufferWithLimit(
   return Buffer.concat(chunks, total);
 }
 
-/**
- * 清理指定媒体目录中过期且未被任何消息/角色引用的孤儿媒体文件。
- * 保留仍在 `referencedFilenames` 中、或尚未超过 `maxAgeMs` 的文件。
- */
-export async function pruneOrphanMediaFiles(
-  mediaDir: string,
-  referencedFilenames: Iterable<string>,
-  options?: { maxAgeMs?: number; nowMs?: number }
-): Promise<{ deleted: string[]; kept: string[] }> {
-  const maxAgeMs = options?.maxAgeMs ?? 24 * 60 * 60 * 1000;
-  const nowMs = options?.nowMs ?? Date.now();
-  const referenced = new Set<string>();
-  for (const item of referencedFilenames) {
-    if (typeof item !== 'string' || !item.trim()) continue;
-    const clean = item.split('?')[0].trim();
-    const base = path.basename(clean);
-    if (base) referenced.add(base);
-  }
-
-  let entries;
-  try {
-    entries = await fs.readdir(mediaDir, { withFileTypes: true });
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
-      return { deleted: [], kept: [] };
-    }
-    throw err;
-  }
-
-  const deleted: string[] = [];
-  const kept: string[] = [];
-
-  for (const entry of entries) {
-    if (!entry.isFile()) continue;
-    const name = entry.name;
-    if (referenced.has(name)) {
-      kept.push(name);
-      continue;
-    }
-
-    const fullPath = path.join(mediaDir, name);
-    try {
-      const stat = await fs.stat(fullPath);
-      const ageMs = nowMs - stat.mtimeMs;
-      if (ageMs < maxAgeMs) {
-        kept.push(name);
-        continue;
-      }
-      await fs.unlink(fullPath);
-      deleted.push(name);
-      // 若存在同名缩略图则一并清理（忽略不存在错误）
-      const thumbPath = path.join(mediaDir, 'thumbs', `${path.parse(name).name}.webp`);
-      await fs.unlink(thumbPath).catch(() => {});
-    } catch {
-      kept.push(name);
-    }
-  }
-
-  return { deleted, kept };
-}
-
 export async function saveGeneratedMediaBuffer(
   buffer: Buffer,
   ext: 'png' | 'jpg' | 'webp' = 'png',

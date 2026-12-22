@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { decodeChatLogBytes, detectFormat } from '@/lib/parsers';
@@ -8,7 +7,6 @@ import { buildCorpusBrief } from '@/lib/persona/distiller';
 import type { PersonaCorpus } from '@/lib/persona/corpus';
 import { BUILTIN_PRESETS } from '@/lib/persona/presets';
 import {
-  pruneOrphanMediaFiles,
   readResponseBufferWithLimit,
 } from '@/lib/grok/image-generator';
 import { POST as parsePost } from '@/app/api/persona/parse/route';
@@ -227,38 +225,6 @@ describe('STO-04: remote image download byte limit and orphan media GC', () => {
     });
 
     await expect(readResponseBufferWithLimit(res, 100)).rejects.toThrow(/超过大小限制/);
-  });
-
-  it('prunes only unreferenced and expired orphan media files', async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'personabot-media-gc-'));
-    try {
-      const keptRef = path.join(tmpDir, 'referenced_old.png');
-      const keptFresh = path.join(tmpDir, 'orphan_fresh.png');
-      const deletedOld = path.join(tmpDir, 'orphan_old.png');
-
-      await fs.writeFile(keptRef, 'ref');
-      await fs.writeFile(keptFresh, 'fresh');
-      await fs.writeFile(deletedOld, 'old');
-
-      const now = Date.now();
-      const twoDaysAgo = new Date(now - 48 * 60 * 60 * 1000);
-      await fs.utimes(keptRef, twoDaysAgo, twoDaysAgo);
-      await fs.utimes(deletedOld, twoDaysAgo, twoDaysAgo);
-
-      const result = await pruneOrphanMediaFiles(
-        tmpDir,
-        ['/api/media/referenced_old.png'],
-        { maxAgeMs: 24 * 60 * 60 * 1000, nowMs: now }
-      );
-
-      expect(result.deleted).toEqual(['orphan_old.png']);
-      expect(result.kept.sort()).toEqual(['orphan_fresh.png', 'referenced_old.png']);
-
-      const remaining = await fs.readdir(tmpDir);
-      expect(remaining.sort()).toEqual(['orphan_fresh.png', 'referenced_old.png']);
-    } finally {
-      await fs.rm(tmpDir, { recursive: true, force: true });
-    }
   });
 });
 
