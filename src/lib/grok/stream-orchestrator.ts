@@ -1199,7 +1199,11 @@ export async function executeGrokChatTurn(
     if (fresh.length > 0) {
       await storageRepo.appendMessages(channelPersona.slug, fresh);
     } else if (req.regenerate) {
-      oldReplies = repliesToReplace(stored);
+      // 最后存的那句必须就是这次重试的这句；之后又聊过别的（比如在另一个窗口），就不能删那边的回复
+      const lastStoredUser = stored.findLast((m) => m.role === 'user');
+      const isLatestTurn =
+        lastStoredUser && filterUnsavedUserTurns(source.slice(-1), [lastStoredUser]).length === 0;
+      if (isLatestTurn) oldReplies = repliesToReplace(stored);
     }
   }
   const saveReply = async (message: ConversationMessage) => {

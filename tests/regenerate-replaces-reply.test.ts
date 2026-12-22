@@ -109,6 +109,13 @@ describe('重新生成', () => {
     expect((await ids()).slice(0, 2)).toEqual(['u0', 'a0']);
   });
 
+  it('重试的不是最后一句（在别处又聊过）：不删后面那句的回复', async () => {
+    const later = { ...user, id: 'u2', content: '算了睡了', timestamp: '2026-12-20T11:00:00.000Z' };
+    await storageRepo.saveConversation(SLUG, [user, reply('a1'), later, reply('a2')]);
+    await finish(await regenerate());
+    expect((await ids()).slice(0, 4)).toEqual(['u1', 'a1', 'u2', 'a2']);
+  });
+
   it('连不上模型：离线话术不会换掉原来的真回复', async () => {
     upstream = 'down';
     await storageRepo.saveConversation(SLUG, [user, reply('a1')]);

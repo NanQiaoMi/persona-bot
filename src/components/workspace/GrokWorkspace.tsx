@@ -417,7 +417,8 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
                   if (messages[lastIdx]?.role === "assistant" && !activeGroupIdRef.current) {
                     void handleRegenerate(lastIdx);
                   } else {
-                    void runStreamRequest(messages, activeMode);
+                    // 断线时后台可能已经写完并存下回复：带上标记，换掉它而不是再多一条
+                    void runStreamRequest(messages, activeMode, { regenerate: true });
                   }
                 }
               : undefined
