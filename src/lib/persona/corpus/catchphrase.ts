@@ -111,6 +111,38 @@ function gramContexts(texts: string[]): { diversity: Map<string, number>; standa
   return { diversity, standalone };
 }
 
+/** 某一侧超过这个比例总是接同一个字，说明片段是从更长的话里切出来的半截 */
+const FRAGMENT_NEIGHBOR_RATE = 0.85;
+
+/** 找出切碎的半截话：「你先核一」后面总是「下」，「楚通勤和」前面总是「清」 */
+function findFragments(texts: string[], phrases: string[]): Set<string> {
+  const stats = new Map(
+    phrases.map((phrase) => [phrase, { total: 0, left: new Map<string, number>(), right: new Map<string, number>() }])
+  );
+  for (const text of texts) {
+    for (const segment of segments(text)) {
+      const chars = Array.from(segment.toLowerCase());
+      for (let size = 2; size <= 4; size += 1) {
+        for (let i = 0; i + size <= chars.length; i += 1) {
+          const entry = stats.get(chars.slice(i, i + size).join(''));
+          if (!entry) continue;
+          entry.total += 1;
+          const before = chars[i - 1];
+          const after = chars[i + size];
+          if (before) entry.left.set(before, (entry.left.get(before) || 0) + 1);
+          if (after) entry.right.set(after, (entry.right.get(after) || 0) + 1);
+        }
+      }
+    }
+  }
+  const fragments = new Set<string>();
+  for (const [phrase, { total, left, right }] of stats) {
+    const top = Math.max(0, ...left.values(), ...right.values());
+    if (total > 0 && top / total >= FRAGMENT_NEIGHBOR_RATE) fragments.add(phrase);
+  }
+  return fragments;
+}
+
 function countGrams(texts: string[]): Map<string, number> {
   const counts = new Map<string, number>();
   for (const text of texts) {
@@ -167,6 +199,13 @@ export function extractCatchphrases(targetTexts: string[], selfTexts: string[]):
     if (!passesRatio(gram, count, selfCounts.get(gram) || 0)) continue;
     candidates.push({ phrase: gram, count });
   }
+
+  // 本身就能单独成句的不算碎片
+  const fragments = findFragments(
+    target,
+    candidates.map((candidate) => candidate.phrase).filter((phrase) => !standalone.has(phrase))
+  );
+  candidates = candidates.filter((candidate) => !fragments.has(candidate.phrase));
 
   // 去掉被更长片段「包住」的碎片：「不是吧」出现时，「是吧」只要次数差不多就不单列
   candidates.sort((a, b) => b.phrase.length - a.phrase.length);

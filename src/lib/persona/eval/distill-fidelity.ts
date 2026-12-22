@@ -181,6 +181,14 @@ function rateCloseness(actual: number, target: number, tolerance: number): numbe
   return Math.max(0, Math.min(1, 1 - (diff - tolerance) / (tolerance * 3 + 0.35)));
 }
 
+/** 说得太少按比例扣；比本人明显更频繁（超出 0.25）是硬塞，同样扣分 */
+function catchphraseScore(phraseCount: number, genRate: number, refRate: number): number {
+  if (phraseCount === 0) return 100;
+  const under = refRate > 0 ? Math.min(1, genRate / refRate) : 1;
+  const stuffing = Math.max(0, genRate - refRate - 0.25);
+  return clamp(Math.round((under - stuffing) * 100));
+}
+
 function replyDeAiScore(metrics: ReplyMetrics): number {
   const penalty =
     metrics.aiClicheHits.length * 15 +
@@ -272,10 +280,7 @@ export function scoreFidelityAgainstReference(
       ]) * 100
     )
   );
-  const catchSub =
-    catchphrases.length === 0 || refCatchphraseRate <= 0
-      ? 100
-      : clamp(Math.round(Math.min(1, genCatchphraseRate / refCatchphraseRate) * 100));
+  const catchSub = catchphraseScore(catchphrases.length, genCatchphraseRate, refCatchphraseRate);
   const deAISub = clamp(Math.round(mean(genMetrics.map(replyDeAiScore))));
 
   const total = clamp(

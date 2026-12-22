@@ -33,7 +33,9 @@ jobs:
         run: npm test
 
       - name: Run offline distill fidelity eval
-        run: npm run eval:distill -- --offline
+        run: |
+          npm run eval:distill -- --offline
+          npm run eval:distill -- --offline --fixture reserved
 
       - name: Build Next.js production bundle
         run: npm run build

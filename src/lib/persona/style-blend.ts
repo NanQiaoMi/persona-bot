@@ -29,6 +29,10 @@ export interface BlendedStyle {
   /** 本人常用、不应被当作「油腻 emoji」过滤掉的表情 */
   allowedEmojis: string[];
   usesTrailingPeriod: boolean;
+  /** 一次连发几条的要求；只有从聊天记录里统计过本人习惯时才有 */
+  burstRule?: string;
+  /** 本人习惯连发：模型写在同一气泡里的换行拆成多条 */
+  splitLines: boolean;
   directive: string;
 }
 
@@ -37,6 +41,17 @@ export function emojiBudgetFromRate(rate: number): number {
   if (rate < 0.6) return 1;
   if (rate < 1.2) return 2;
   return 3;
+}
+
+/** 按本人平均每次连发几条，给出这一轮的分条要求 */
+export function burstRuleFromHabit(avgBubblesPerTurn?: number): string | undefined {
+  if (!avgBubblesPerTurn || avgBubblesPerTurn <= 0) return undefined;
+  if (avgBubblesPerTurn < 1.35) {
+    return 'TA 习惯一次只发 1 条，把话在这一条里说完；大多数时候不要用 `[BURST]`，确实有另一件事要补充才加第 2 条';
+  }
+  if (avgBubblesPerTurn < 1.75) return 'TA 一次发 1~2 条，需要分条时用 1 次 `[BURST]`';
+  if (avgBubblesPerTurn < 2.6) return 'TA 一次大约发 2 条，有时 1 条、有时 3 条，用 `[BURST]` 分开';
+  return 'TA 喜欢连发，一次 3~4 条短消息，用 `[BURST]` 分开';
 }
 
 const mix = (a: number, b: number, wa: number) => a * wa + b * (1 - wa);
@@ -71,7 +86,12 @@ export function blendStyle(
   const lo = Math.max(3, Math.round(target.avgBubbleLen * 0.5));
   const hi = Math.max(lo + 6, Math.round(target.avgBubbleLen * 1.7));
   const hints: string[] = [];
-  hints.push(`单条气泡大约 ${lo}~${hi} 字，像真人连发一样短句分条，不写成作文`);
+  const burstRule = anchored ? burstRuleFromHabit(selfFp.avgBubblesPerTurn) : undefined;
+  hints.push(
+    burstRule
+      ? `单条气泡大约 ${lo}~${hi} 字，一条气泡里不换行；${burstRule}`
+      : `单条气泡大约 ${lo}~${hi} 字，像真人连发一样短句分条，不写成作文`
+  );
   if (emojiBudget === 0) {
     hints.push('这一轮 0 个 emoji，靠用词、停顿和语气词传达情绪');
   } else {
@@ -100,6 +120,8 @@ export function blendStyle(
     emojiBudget,
     allowedEmojis,
     usesTrailingPeriod,
+    ...(burstRule ? { burstRule } : {}),
+    splitLines: anchored && (selfFp.avgBubblesPerTurn ?? 0) >= 1.75,
     directive: hints.map((h) => `- ${h}`).join('\n'),
   };
 }

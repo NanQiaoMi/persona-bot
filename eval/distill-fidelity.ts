@@ -9,8 +9,16 @@ import {
   type FidelityEvalPair,
 } from '@/lib/persona/eval/distill-fidelity';
 import { generateSyntheticChat } from '../tests/fixtures/synthetic-chat';
+import { generateReservedChat } from '../tests/fixtures/synthetic-chat-reserved';
 
-const DEFAULT_MIN_SCORE = 60;
+/** 两位说话方式相反的合成人物：只对其中一位有效的改动不算进步 */
+const FIXTURES = {
+  chatty: { label: 'synthetic-fixture', target: '阿紫', self: '小明', build: () => generateSyntheticChat() },
+  reserved: { label: 'synthetic-reserved', target: '老周', self: '小林', build: () => generateReservedChat() },
+} as const;
+type FixtureName = keyof typeof FIXTURES;
+
+const DEFAULT_MIN_SCORE = 80;
 
 interface CliArgs {
   offline: boolean;
@@ -20,6 +28,14 @@ interface CliArgs {
   limit: number;
   writeBaseline: boolean;
   minScore: number;
+  fixture: FixtureName;
+  /** 同一个蒸馏结果重复作答几遍取平均，抵消模型随机性 */
+  repeat: number;
+  concurrency: number;
+  /** 把考题与逐条回复写到这个文件，仅限合成语料 */
+  dumpPath?: string;
+  /** 复用已保存的蒸馏结果：只比较聊天环节的改动时不必重新蒸馏 */
+  personaCache?: string;
 }
 
 function parseCliArgs(argv: string[]): CliArgs {
@@ -30,6 +46,11 @@ function parseCliArgs(argv: string[]): CliArgs {
   let limit = 20;
   let writeBaseline = false;
   let minScore = DEFAULT_MIN_SCORE;
+  let fixture: FixtureName = 'chatty';
+  let repeat = 1;
+  let concurrency = 3;
+  let dumpPath: string | undefined;
+  let personaCache: string | undefined;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -54,9 +75,32 @@ function parseCliArgs(argv: string[]): CliArgs {
       const n = Number(argv[i + 1]);
       if (Number.isFinite(n) && n >= 0) minScore = n;
       i += 1;
+    } else if (arg === '--fixture' && argv[i + 1]) {
+      const name = argv[i + 1];
+      if (name !== 'chatty' && name !== 'reserved') throw new Error(`未知的合成语料：${name}`);
+      fixture = name;
+      i += 1;
+    } else if (arg === '--repeat' && argv[i + 1]) {
+      repeat = Math.max(1, Math.min(10, Math.floor(Number(argv[i + 1])) || 1));
+      i += 1;
+    } else if (arg === '--concurrency' && argv[i + 1]) {
+      concurrency = Math.max(1, Math.min(8, Math.floor(Number(argv[i + 1])) || 1));
+      i += 1;
+    } else if (arg === '--dump' && argv[i + 1]) {
+      dumpPath = argv[i + 1];
+      i += 1;
+    } else if (arg === '--persona-cache' && argv[i + 1]) {
+      personaCache = argv[i + 1];
+      i += 1;
     }
   }
-  return { offline, filePath, target, self, limit, writeBaseline, minScore };
+  if (filePath && (dumpPath || personaCache)) {
+    throw new Error('--file 使用的是真实记录，不允许 --dump / --persona-cache 把内容写到磁盘');
+  }
+  return {
+    offline, filePath, target, self, limit, writeBaseline, minScore,
+    fixture, repeat, concurrency, dumpPath, personaCache,
+  };
 }
 
 async function main() {
@@ -76,7 +120,12 @@ async function main() {
 
     const [
       { distillPersona },
-      { parseStructuredModelOutput, synthesizePersonaAwareFallback },
+      {
+        parseStructuredModelOutput,
+        sanitizeGatewayRefusalLeaks,
+        splitIntoNaturalMessages,
+        synthesizePersonaAwareFallback,
+      },
       { chatCompletion, resolveLlmConfig },
       { buildFewShotDirective, selectDynamicFewShots },
       { buildMindCognitiveDirective, resolvePersonaMind },
@@ -84,6 +133,9 @@ async function main() {
       { buildRelationStageDirective },
       { PromptAssembler },
       { storageRepo },
+      { blendStyle },
+      { fingerprintFromPersonaMd },
+      { analyzeUserChatStyle, polishYoungAdultBursts },
     ] = await Promise.all([
       import('@/lib/persona/distiller'),
       import('@/lib/grok/stream-orchestrator'),
@@ -94,6 +146,9 @@ async function main() {
       import('@/lib/emotion/relation-stage'),
       import('@/lib/prompt-assembler'),
       import('@/lib/storage/repository'),
+      import('@/lib/persona/style-blend'),
+      import('@/lib/persona/fingerprint'),
+      import('@/lib/persona/style-loop'),
     ]);
 
     if (args.offline) {
@@ -105,8 +160,8 @@ async function main() {
 
     const rawText = args.filePath
       ? await fs.readFile(path.resolve(args.filePath), 'utf8')
-      : generateSyntheticChat();
-    const sourceLabel = args.filePath ? 'local-file' : 'synthetic-fixture';
+      : FIXTURES[args.fixture].build();
+    const sourceLabel = args.filePath ? 'local-file' : FIXTURES[args.fixture].label;
 
     const parsed = parseChatLog(rawText, {
       filename: args.filePath ? path.basename(args.filePath) : undefined,
@@ -115,8 +170,8 @@ async function main() {
       throw new Error('没有解析出任何聊天记录，无法运行还原度评测');
     }
 
-    const defaultTarget = args.target || (args.filePath ? parsed.participants[0]?.name || 'TA' : '阿紫');
-    const defaultSelf = args.self ?? (args.filePath ? parsed.participants[1]?.name : '小明');
+    const defaultTarget = args.target || (args.filePath ? parsed.participants[0]?.name || 'TA' : FIXTURES[args.fixture].target);
+    const defaultSelf = args.self ?? (args.filePath ? parsed.participants[1]?.name : FIXTURES[args.fixture].self);
 
     const split = splitChatLogForHoldout(parsed.messages, {
       targetName: defaultTarget,
@@ -128,13 +183,21 @@ async function main() {
       throw new Error('后 10% 留出区间内没有可用的真实对话对作为考题');
     }
 
-    const distilled = await distillPersona({
+    const cached = args.personaCache
+      ? await fs.readFile(args.personaCache, 'utf8').catch(() => null)
+      : null;
+    const distilled: Awaited<ReturnType<typeof distillPersona>> = cached
+      ? JSON.parse(cached)
+      : await distillPersona({
       name: split.resolvedTarget,
       targetSpeaker: split.resolvedTarget,
       selfName: split.resolvedSelf || undefined,
       chatLogText: split.trainText,
       ensureUniqueSlug: true,
     });
+    if (args.personaCache && !cached) {
+      await fs.writeFile(args.personaCache, JSON.stringify(distilled), 'utf8');
+    }
 
     const settings = await storageRepo.getSettings().catch(() => ({}));
     const llm = resolveLlmConfig(settings);
@@ -143,56 +206,94 @@ async function main() {
     const assembler = new PromptAssembler();
     const mind = resolvePersonaMind(persona);
 
-    const evalPairs: FidelityEvalPair[] = [];
-    for (const q of split.questions) {
-      let rawReply = '';
-      if (useLive) {
-        const fewShots = selectDynamicFewShots({
-          personaMd: persona.personaMd,
-          spec: persona.spec,
-          userMessage: q.user,
-          sulkingLevel: 0,
-          maxExamples: 3,
-        });
-        const systemPrompt = assembler.assembleFromRecord(persona, {
-          mode: persona.defaultMode || 'authentic',
-          thinkMode: false,
-          lastUserMessage: q.user,
-          sulkingLevel: 0,
-          mindDirective: buildMindCognitiveDirective(mind, persona.spec?.temperament),
-          traitsDirective: persona.spec?.traits ? buildTraitsBehaviorDirective(persona.spec.traits) : '',
-          fewShotDirective: buildFewShotDirective(fewShots),
-          relationStageDirective: buildRelationStageDirective(persona.intimacy),
-        });
-        rawReply = await chatCompletion(
-          llm,
-          [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: q.user },
-          ],
-          { temperature: 0.7, timeoutMs: 45000 }
-        );
-      } else {
-        rawReply = synthesizePersonaAwareFallback(
-          persona,
-          q.user,
-          persona.defaultMode || 'authentic',
-          null,
-          false,
-          false,
-          1
-        );
-      }
-
-      const structured = parseStructuredModelOutput(rawReply, '');
-      const bubbles =
-        structured.bursts.length > 0
-          ? structured.bursts
-          : [structured.cleanReply || rawReply];
-      evalPairs.push({
-        generated: bubbles,
-        reference: q.referenceReply,
+    const mode = persona.defaultMode || 'authentic';
+    /** 与 executeGrokChatTurn 用同一套提示词、温度和后处理；不直接调用它，是因为它会改写情绪与记忆 */
+    const askLive = async (user: string, attemptId: string): Promise<string[]> => {
+      const userMessages = [{ role: 'user' as const, content: user }];
+      const blendedStyle = blendStyle(
+        persona.spec?.fingerprint ?? fingerprintFromPersonaMd(persona.personaMd),
+        [user],
+        mode
+      );
+      const userStyleProfile = analyzeUserChatStyle(userMessages);
+      const systemPrompt = assembler.assembleFromRecord(persona, {
+        mode,
+        thinkMode: true,
+        lastUserMessage: user,
+        sulkingLevel: 0,
+        userStyleProfile,
+        blendedStyle,
+        mindDirective: buildMindCognitiveDirective(mind, persona.spec?.temperament),
+        traitsDirective: persona.spec?.traits ? buildTraitsBehaviorDirective(persona.spec.traits) : '',
+        fewShotDirective: buildFewShotDirective(
+          selectDynamicFewShots({
+            personaMd: persona.personaMd,
+            spec: persona.spec,
+            userMessage: user,
+            sulkingLevel: 0,
+          })
+        ),
+        relationStageDirective: buildRelationStageDirective(persona.intimacy),
       });
+      const raw = await chatCompletion(
+        llm,
+        // 本地网关会缓存完全相同的请求；不加编号的话，重复作答拿到的是同一条旧回复
+        [{ role: 'system', content: `${systemPrompt}\n\n（会话编号 ${attemptId}，与聊天内容无关）` }, ...userMessages],
+        { temperature: mode === 'fun' ? 0.9 : mode === 'analytical' ? 0.5 : 0.78, timeoutMs: 60000 }
+      );
+      const parsedReply = parseStructuredModelOutput(raw, '');
+      if (parsedReply.bursts.length === 0) throw new Error('模型没有返回正文');
+      return splitIntoNaturalMessages(
+        polishYoungAdultBursts(
+          sanitizeGatewayRefusalLeaks(parsedReply.bursts),
+          userStyleProfile,
+          blendedStyle.anchored
+            ? {
+                maxEmoji: blendedStyle.emojiBudget,
+                allowedEmojis: blendedStyle.allowedEmojis,
+                usesTrailingPeriod: blendedStyle.usesTrailingPeriod,
+              }
+            : {}
+        ),
+        4,
+        { splitLines: blendedStyle.splitLines }
+      );
+    };
+    const askOffline = (user: string): string[] => {
+      const raw = synthesizePersonaAwareFallback(persona, user, mode, null, false, false, 1);
+      const parsedReply = parseStructuredModelOutput(raw, '');
+      return parsedReply.bursts.length > 0 ? parsedReply.bursts : [parsedReply.cleanReply || raw];
+    };
+
+    const runId = Date.now().toString(36);
+    const jobs = Array.from({ length: useLive ? args.repeat : 1 }, () => split.questions).flat();
+    const answers: Array<FidelityEvalPair | null> = jobs.map(() => null);
+    let failures = 0;
+    let nextJob = 0;
+    const worker = async () => {
+      while (nextJob < jobs.length) {
+        const index = nextJob;
+        nextJob += 1;
+        const q = jobs[index];
+        try {
+          const generated = useLive
+            ? await askLive(q.user, `${runId}-${index}a`).catch(() => askLive(q.user, `${runId}-${index}b`))
+            : askOffline(q.user);
+          answers[index] = { generated, reference: q.referenceReply };
+        } catch (err) {
+          failures += 1;
+          console.warn(`⚠️  第 ${index + 1} 题作答失败：${err instanceof Error ? err.message : err}`);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: args.concurrency }, worker));
+    const evalPairs = answers.filter((pair): pair is FidelityEvalPair => pair !== null);
+    if (failures > jobs.length * 0.1) {
+      throw new Error(`${jobs.length} 题里有 ${failures} 题作答失败，本次分数不可信`);
+    }
+    if (args.dumpPath) {
+      const dump = answers.map((pair, index) => ({ user: jobs[index].user, ...pair }));
+      await fs.writeFile(args.dumpPath, JSON.stringify(dump, null, 1), 'utf8');
     }
 
     const catchphrases = [

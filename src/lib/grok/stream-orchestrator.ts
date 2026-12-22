@@ -24,6 +24,7 @@ import { runPostTurnPipeline } from '@/lib/persona/evolution';
 import { retrieveRelevantMemories } from '@/lib/persona/memory-retrieval';
 import { scoreReply, toMessageStyleMetrics } from '@/lib/persona/eval/scorer';
 import { fingerprintFromPersonaMd } from '@/lib/persona/fingerprint';
+import { buildOfflineReplyInOwnVoice } from '@/lib/persona/offline-reply';
 import {
   buildConversationMemoryDirectives,
   refreshConversationMemory,
@@ -173,6 +174,14 @@ export type StreamEvent =
       followup?: PendingFollowup;
     };
 
+/** 模型偶尔把标签写成「[ FOLLOWUP: …」或用全角冒号；先统一写法，否则标签会原样露给用户 */
+function normalizeControlTags(text: string): string {
+  return text.replace(
+    /\[\s*(MOOD|AFFECT|EARLY|FOLLOWUP|PHOTO|STICKER|VOICE)\s*[:：]/gi,
+    (_match, tag: string) => `[${tag.toUpperCase()}:`
+  );
+}
+
 /**
  * 解析模型输出中的 <thought>、[MOOD]、[EARLY]、[FOLLOWUP]、[PHOTO]、[STICKER]、[VOICE] 与 [BURST]
  */
@@ -185,7 +194,7 @@ export function parseStructuredModelOutput(rawText: string, fallbackThought = ''
   mediaCards: MediaCard[];
   followup?: { delaySec: number; content: string };
 } {
-  const affectParsed = parseAffectTag(rawText);
+  const affectParsed = parseAffectTag(normalizeControlTags(rawText));
   let working = affectParsed.cleaned;
   let thought = fallbackThought;
 
@@ -331,7 +340,7 @@ export function mediaOnlyBursts(cards: MediaCard[], seed = ''): string[] {
  * 将流式或完整文本按 [BURST] / [EARLY] 拆分为干净的多气泡数组，清理内部多余空行
  */
 export function splitLiveBursts(rawText: string): string[] {
-  const withoutTags = stripAffectTags(rawText)
+  const withoutTags = stripAffectTags(normalizeControlTags(rawText))
     .replace(/<thought>[\s\S]*?<\/thought>/gi, '')
     .replace(/<thought>[\s\S]*/gi, '')
     .replace(/\[EARLY:\s*([^\]]+)\]/gi, '$1[BURST]')
@@ -498,7 +507,9 @@ function splitLongProseParagraph(paragraph: string): string[] {
  */
 export function splitIntoNaturalMessages(
   bursts: string[],
-  maxSegments = 4
+  maxSegments = 4,
+  /** TA 本人习惯连发时，气泡里的换行就是下一条，拆成独立气泡 */
+  options: { splitLines?: boolean } = {}
 ): string[] {
   const rawChunks = bursts.map((b) => b.trim()).filter(Boolean);
   if (rawChunks.length === 0) {
@@ -515,7 +526,7 @@ export function splitIntoNaturalMessages(
     }
 
     const paragraphs = chunk
-      .split(/\n{2,}/)
+      .split(options.splitLines ? /\n+/ : /\n{2,}/)
       .map((p) => p.trim())
       .filter(Boolean);
 
@@ -653,7 +664,16 @@ export function synthesizePersonaAwareFallback(
         userMessage
       );
 
-    if (isChallenge) {
+    const ownVoice =
+      isChallenge || effectiveSulkingLevel >= 1
+        ? null
+        : buildOfflineReplyInOwnVoice(persona, userMessage, { isEmotional, historyCount });
+
+    if (ownVoice) {
+      thought = `看到他说「${safeMsgExcerpt(16)}」，先照平时那样接一句。`;
+      mood = isEmotional ? '有点惦记' : '自然在线';
+      bursts.push(...ownVoice);
+    } else if (isChallenge) {
       thought = `好家伙，拿「${safeMsgExcerpt(16)}」故意试探我是吧？\n本来还想好好说话，既然先皮这一句，那就反手怼回去逗逗他！`;
       mood = mode === 'fun' ? '反杀抬杠中' : '微挑眉';
       bursts.push(
@@ -1548,7 +1568,9 @@ export async function executeGrokChatTurn(
         }
       : {}
   );
-  const segments = textless ? [] : splitIntoNaturalMessages(emojiTrimmedBursts);
+  const segments = textless ? [] : splitIntoNaturalMessages(emojiTrimmedBursts, 4, {
+    splitLines: blendedStyle.splitLines,
+  });
   parsed.bursts = segments;
   parsed.cleanReply = segments.join('\n\n');
   const styleMetrics = toMessageStyleMetrics(
