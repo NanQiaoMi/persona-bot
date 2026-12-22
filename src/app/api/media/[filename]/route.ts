@@ -6,7 +6,7 @@ import { SAFE_MEDIA_FILENAME_RE, ensureThumbnail } from '@/lib/media/thumbnails'
 
 export const dynamic = 'force-dynamic';
 
-const CACHE_HEADER = 'public, max-age=31536000, immutable';
+const CACHE_HEADER = 'private, max-age=3600';
 
 function contentTypeOf(filename: string): string {
   const ext = path.extname(filename).toLowerCase();

@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
 import { storageRepo } from '@/lib/storage/repository';
@@ -11,9 +12,14 @@ import type { PersonaCorpus } from './types';
 export async function saveCorpus(slug: string, corpus: PersonaCorpus): Promise<void> {
   const file = storageRepo.getCorpusPath(slug);
   await fs.mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(corpus), 'utf-8');
-  await fs.rename(tmp, file);
+  const tmp = `${file}.${process.pid}.${Date.now()}.${crypto.randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(tmp, JSON.stringify(corpus), 'utf-8');
+    await fs.rename(tmp, file);
+  } catch (err) {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+    throw err;
+  }
 }
 
 export async function loadCorpus(slug: string): Promise<PersonaCorpus | null> {

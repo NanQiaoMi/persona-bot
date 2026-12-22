@@ -23,6 +23,10 @@ import { hasPendingMedia } from "@/lib/media/media-state";
 import { MEDIA_POLL_MIN_MS, nextMediaPollDelay } from "@/lib/media/media-fingerprint";
 import {
   buildStreamRequestBody,
+  fetchChannelMessages,
+  historyAfterWaiting,
+  postChatStream,
+  requestStopTurn,
   channelKey,
   mergeServerWithLocalPending,
   pruneSavedPendingMessages,
@@ -110,6 +114,32 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
   const [growthNoticeBySlug, setGrowthNoticeBySlug] = useState<
     Record<string, string | null>
   >({});
+  const [streamNotice, setStreamNotice] = useState<{
+    kind: "error" | "degraded";
+    code?: string;
+    message: string;
+    retryable?: boolean;
+  } | null>(null);
+  const streamNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showStreamNotice = useCallback(
+    (notice: {
+      kind: "error" | "degraded";
+      code?: string;
+      message: string;
+      retryable?: boolean;
+    }) => {
+      if (streamNoticeTimerRef.current) {
+        clearTimeout(streamNoticeTimerRef.current);
+        streamNoticeTimerRef.current = null;
+      }
+      setStreamNotice(notice);
+      streamNoticeTimerRef.current = setTimeout(() => {
+        setStreamNotice(null);
+        streamNoticeTimerRef.current = null;
+      }, 8000);
+    },
+    []
+  );
   const [unreadMomentsBySlug, setUnreadMomentsBySlug] = useState<
     Record<string, boolean>
   >({});
@@ -229,11 +259,16 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
 
     // 切走对话或后台发送：不绑定当前页 AbortController，收到响应头再 cancel body 让服务端跳延迟并立刻存档生图
     const key = channelKey({ slug: snapshot.slug, groupId: snapshot.groupId });
-    const req = fetch("/api/chat/stream", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(buildStreamRequestBody(snapshot)),
-    })
+    const req = postChatStream(async (attempt) =>
+      buildStreamRequestBody(
+        attempt === 0
+          ? snapshot
+          : {
+              ...snapshot,
+              messages: historyAfterWaiting(snapshot.messages, await fetchChannelMessages(snapshot)),
+            }
+      )
+    )
       .then((res) => {
         void res.body?.cancel().catch(() => {});
       })
@@ -1315,8 +1350,17 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
   };
 
   const handleStopStreaming = () => {
+    const target = { slug: activeSlugRef.current, groupId: activeGroupIdRef.current };
+    const sessionId = streamSessionIdRef.current;
     streamAbortRef.current?.abort();
     streamAbortRef.current = null;
+    void (async () => {
+      // 请求刚发出、服务端还没登记这一轮时会停不到，隔一下再试；期间你又发了新消息就不再试
+      for (let i = 0; i < 4 && streamSessionIdRef.current === sessionId; i += 1) {
+        if (await requestStopTurn(target)) return;
+        await new Promise((r) => setTimeout(r, 300));
+      }
+    })();
   };
 
   const handleRefineReferencePortrait = useCallback(
@@ -1409,6 +1453,7 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
     const useDeepSearch: boolean | undefined =
       options?.deepSearchOverride ?? (deepSearch ? true : undefined);
 
+    setStreamNotice(null);
     setStreaming({
       isSearching: Boolean(useDeepSearch),
       thought: "",
@@ -1422,31 +1467,63 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
     try {
       const controller = new AbortController();
       streamAbortRef.current = controller;
-      const res = await fetch("/api/chat/stream", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          slug: requestSlug,
-          groupId: requestGroupId || undefined,
-          kickoff: options?.kickoff,
-          mentionedSlug: requestGroupId ? undefined : options?.mentionedSlug,
-          messages: historyToSend.map((m) => ({
-            role: m.role,
-            content: m.content,
-            imageUrl: m.imageUrl,
-            timestamp: m.timestamp,
-          })),
-          mode: modeToUse,
-          thinkMode,
-          deepSearch: useDeepSearch,
-          requestPhoto: options?.requestPhoto,
-          requestSticker: options?.requestSticker,
-        }),
-      });
+      const res = await postChatStream(
+        async (attempt) => {
+          let history = historyToSend;
+          if (attempt > 0) {
+            // 上一轮还在后台写：边等边把它写好的部分显示出来，并带进这次的上下文
+            const latest = await fetchChannelMessages({ slug: requestSlug, groupId: requestGroupId });
+            if (latest && isCurrentSession()) applyServerMessages(reqKey, latest, false);
+            history = historyAfterWaiting(historyToSend, latest);
+          }
+          return {
+            slug: requestSlug,
+            groupId: requestGroupId || undefined,
+            kickoff: options?.kickoff,
+            mentionedSlug: requestGroupId ? undefined : options?.mentionedSlug,
+            messages: history.map((m) => ({
+              role: m.role,
+              content: m.content,
+              imageUrl: m.imageUrl,
+              timestamp: m.timestamp,
+            })),
+            mode: modeToUse,
+            thinkMode,
+            deepSearch: useDeepSearch,
+            requestPhoto: options?.requestPhoto,
+            requestSticker: options?.requestSticker,
+          };
+        },
+        { signal: controller.signal }
+      );
 
       if (!res.ok || !res.body) {
-        throw new Error(`Stream status ${res.status}`);
+        const errBody = (await res.json().catch(() => null)) as {
+          code?: string;
+          message?: string;
+          error?: string;
+          retryable?: boolean;
+        } | null;
+        if (isCurrentSession()) {
+          const fallbackMessage =
+            res.status === 409
+              ? "当前对话仍在生成中，请稍候完成后再发送"
+              : res.status === 413
+                ? "消息内容过大，请精简后再发送"
+                : res.status === 400
+                  ? "请求内容格式有误，请检查后重试"
+                  : "服务暂时不可用，请稍后重试";
+          showStreamNotice({
+            kind: "error",
+            code: errBody?.code,
+            message: errBody?.message || errBody?.error || fallbackMessage,
+            retryable:
+              typeof errBody?.retryable === "boolean"
+                ? errBody.retryable
+                : res.status === 409 || res.status >= 500,
+          });
+        }
+        return;
       }
 
       const reader = res.body.getReader();
@@ -1479,14 +1556,41 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
         buffer = blocks.pop() || "";
 
         for (const block of blocks) {
-          const dataLine = block
-            .split("\n")
-            .find((l) => l.startsWith("data: "));
+          const lines = block.split("\n");
+          const eventLine = lines.find((l) => l.startsWith("event: "));
+          const eventName = eventLine ? eventLine.slice(7).trim() : "";
+          const dataLine = lines.find((l) => l.startsWith("data: "));
           if (!dataLine) continue;
 
           try {
             const payload = JSON.parse(dataLine.slice(6));
             if (!isCurrentSession()) continue;
+            if (eventName === "error" || payload.type === "error") {
+              showStreamNotice({
+                kind: "error",
+                code: typeof payload.code === "string" ? payload.code : undefined,
+                message:
+                  typeof payload.message === "string" && payload.message
+                    ? payload.message
+                    : "生成回复时遇到临时异常，请稍后重试",
+                retryable: Boolean(payload.retryable),
+              });
+              continue;
+            }
+            if (eventName === "degraded" || payload.type === "degraded") {
+              if (payload.reason && payload.reason !== "no_key") {
+                showStreamNotice({
+                  kind: "degraded",
+                  code: typeof payload.reason === "string" ? payload.reason : undefined,
+                  message:
+                    typeof payload.message === "string" && payload.message
+                      ? payload.message
+                      : "模型服务暂不可用，已切换为离线演示回复",
+                  retryable: true,
+                });
+              }
+              continue;
+            }
             if (payload.type === "status") {
               streamBatch.push((prev) =>
                 prev
@@ -1759,6 +1863,13 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) {
         console.error("Streaming chat error:", error);
+        if (isCurrentSession()) {
+          showStreamNotice({
+            kind: "error",
+            message: "网络连接中断，回复未能完成，请稍后重试",
+            retryable: true,
+          });
+        }
       }
     } finally {
       const nextCount = (clientInflightCountByChannelRef.current[reqKey] || 1) - 1;
@@ -1914,6 +2025,8 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
     streamAbortRef.current?.abort();
     streamAbortRef.current = null;
     clearScheduledFollowup();
+    // 先停掉还在写的一轮，免得清空后又冒出一条回复
+    await requestStopTurn({ slug: activeSlugRef.current, groupId: activeGroupIdRef.current });
     const key = channelKey({ slug: activeSlugRef.current, groupId: activeGroupIdRef.current });
     delete pendingLocalMsgsByChannelRef.current[key];
     if (
@@ -2295,6 +2408,48 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
         isOpen={showSettings}
         onClose={() => setShowSettings(false)}
       />
+
+      {streamNotice && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="fixed bottom-20 left-1/2 z-50 flex max-w-[min(92vw,520px)] -translate-x-1/2 items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-4 py-2.5 text-sm shadow-lg"
+        >
+          <span
+            className={
+              streamNotice.kind === "error"
+                ? "h-2 w-2 shrink-0 rounded-full bg-rose-500"
+                : "h-2 w-2 shrink-0 rounded-full bg-amber-500"
+            }
+          />
+          <span className="text-[var(--text-primary)]">{streamNotice.message}</span>
+          {streamNotice.retryable && !streaming && messages.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setStreamNotice(null);
+                const lastIdx = messages.length - 1;
+                if (messages[lastIdx]?.role === "assistant" && !activeGroupIdRef.current) {
+                  void handleRegenerate(lastIdx);
+                } else {
+                  void runStreamRequest(messages, activeMode);
+                }
+              }}
+              className="shrink-0 rounded-md bg-[var(--accent-primary)] px-2.5 py-1 text-xs font-medium text-white hover:opacity-90"
+            >
+              重试
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setStreamNotice(null)}
+            aria-label="关闭提示"
+            className="shrink-0 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          >
+            ✕
+          </button>
+        </div>
+      )}
     </div>
     </>
   );

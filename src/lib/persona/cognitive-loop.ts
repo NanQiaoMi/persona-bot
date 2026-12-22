@@ -89,7 +89,7 @@ export async function runDeepCognitivePass(
     userMessage: string;
     triggerReason: CognitiveTriggerReason;
   },
-  options: { timeoutMs?: number } = {}
+  options: { timeoutMs?: number; signal?: AbortSignal } = {}
 ): Promise<CognitiveReflection | null> {
   if (!llm.canCall) return null;
 
@@ -123,6 +123,7 @@ export async function runDeepCognitivePass(
         temperature: 0.55,
         maxTokens: 200,
         timeoutMs: options.timeoutMs ?? 2500,
+        signal: options.signal,
       }
     );
     const parsed = parseJsonFromLlmOutput<Record<string, unknown>>(raw);

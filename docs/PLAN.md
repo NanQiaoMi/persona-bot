@@ -8,7 +8,7 @@
    - 落地 `src/lib/storage/` 统一仓储层与 4 款内置 Grok 标杆角色预设。
 
 2. **PR #2 (`feat/grok-brain-and-stream-engine`) — Grok 大脑与纯 TS 蒸馏管线**
-   - 实现纯 TS 10 套深度重写 Prompt 与 5 阶段角色蒸馏管线。
+   - 实现纯 TS 10 套深度重写 Prompt 与多阶段角色蒸馏管线（初版 5 阶段，现已演进为 8 个 `DistillStageId` 阶段：`parse` / `profile` / `analysis` / `persona` / `memories` / `soul` / `offline` / `save`）。
    - 实现 DeepSearch 双擎实时联网、4 档人格模式调节、时间感知主动破冰与 SSE 多阶段流式引擎。
 
 3. **PR #3 (`feat/grok-workspace-and-multimodal`) — Grok 三栏工作台与多模态交互**

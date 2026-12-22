@@ -110,3 +110,94 @@ export function mergePolledMessages(
   }
   return next;
 }
+
+/** 这个单聊 / 群聊在服务端的最新消息；读不到时返回 null */
+export async function fetchChannelMessages(target: {
+  slug?: string | null;
+  groupId?: string | null;
+}): Promise<ConversationMessage[] | null> {
+  try {
+    const res = await fetch(
+      target.groupId
+        ? `/api/groups/${encodeURIComponent(target.groupId)}`
+        : `/api/conversations?slug=${encodeURIComponent(target.slug || '')}&limit=100`,
+      { cache: 'no-store' }
+    );
+    const data = await res.json();
+    return data?.success && Array.isArray(data.messages) ? data.messages : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 等上一轮写完再发时，把刚写完的回复补进上下文，免得 TA 把上一句又答一遍 */
+export function historyAfterWaiting(
+  original: ConversationMessage[],
+  server: ConversationMessage[] | null
+): ConversationMessage[] {
+  if (!server) return original;
+  const merged = mergePolledMessages(original, server);
+  return merged[merged.length - 1]?.role === 'user' ? merged : original;
+}
+
+function abortableWait(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/**
+ * 发起一轮对话。上一轮还在后台写（409）时排队等它写完再发，不丢你刚说的话。
+ * makeBody 每次尝试都会调用，attempt > 0 表示已经等过，可以换上最新的上下文。
+ */
+export async function postChatStream(
+  makeBody: (attempt: number) => unknown | Promise<unknown>,
+  options: { signal?: AbortSignal; retryMs?: number; maxWaitMs?: number } = {}
+): Promise<Response> {
+  const { signal, retryMs = 1500, maxWaitMs = 120_000 } = options;
+  const startedAt = Date.now();
+  for (let attempt = 0; ; attempt += 1) {
+    const res = await fetch('/api/chat/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal,
+      body: JSON.stringify(await makeBody(attempt)),
+    });
+    if (res.status !== 409 || Date.now() - startedAt >= maxWaitMs) return res;
+    void res.body?.cancel().catch(() => {});
+    await abortableWait(retryMs, signal);
+  }
+}
+
+/** 通知服务端真正停止这一轮（只断开连接的话，服务端会在后台写完） */
+export async function requestStopTurn(target: {
+  slug?: string | null;
+  groupId?: string | null;
+}): Promise<boolean> {
+  try {
+    const res = await fetch('/api/chat/stop', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        slug: target.slug || undefined,
+        groupId: target.groupId || undefined,
+      }),
+    });
+    const data = await res.json();
+    return Boolean(data?.stopped);
+  } catch {
+    return false;
+  }
+}

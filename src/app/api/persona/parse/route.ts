@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { type ChatFormat, parseChatLog } from '@/lib/parsers';
+import { BodyTooLargeError, InvalidJsonBodyError, readJsonWithLimit } from '@/lib/http/body-limit';
+import { type ChatFormat, decodeChatLogBytes, parseChatLog } from '@/lib/parsers';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,17 +50,33 @@ export async function POST(request: Request) {
       }
       filename = file.name || undefined;
       forceFormat = normalizeForceFormat(form.get('forceFormat'));
-      text = await file.text();
+      const buf = await file.arrayBuffer();
+      text = decodeChatLogBytes(buf);
     } else {
       let body: { text?: unknown; filename?: unknown; forceFormat?: unknown } | null = null;
       try {
-        body = (await request.json()) as { text?: unknown; filename?: unknown; forceFormat?: unknown };
-      } catch {
+        body = await readJsonWithLimit<{ text?: unknown; filename?: unknown; forceFormat?: unknown }>(
+          request,
+          MAX_BYTES
+        );
+      } catch (err) {
+        if (err instanceof BodyTooLargeError) {
+          return NextResponse.json(
+            { success: false, error: '内容超过 20MB，请先裁剪聊天记录再导入' },
+            { status: 413 }
+          );
+        }
+        if (err instanceof InvalidJsonBodyError) {
+          return badRequest('请求格式不对：请上传文件，或用 JSON 传 { text }');
+        }
+        throw err;
+      }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
         return badRequest('请求格式不对：请上传文件，或用 JSON 传 { text }');
       }
-      text = typeof body?.text === 'string' ? body.text : '';
-      filename = typeof body?.filename === 'string' ? body.filename : undefined;
-      forceFormat = normalizeForceFormat(body?.forceFormat);
+      text = typeof body.text === 'string' ? body.text : '';
+      filename = typeof body.filename === 'string' ? body.filename : undefined;
+      forceFormat = normalizeForceFormat(body.forceFormat);
       if (Buffer.byteLength(text, 'utf8') > MAX_BYTES) {
         return NextResponse.json(
           { success: false, error: '内容超过 20MB，请先裁剪聊天记录再导入' },

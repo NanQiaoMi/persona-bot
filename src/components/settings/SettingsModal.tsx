@@ -82,6 +82,15 @@ export default function SettingsModal({
     theme: "light",
   });
   const [saving, setSaving] = useState(false);
+  const [savedBaseUrl, setSavedBaseUrl] = useState(LOCAL_GATEWAY_BASE_URL);
+  const [keyStatus, setKeyStatus] = useState({
+    hasConfiguredKey: false,
+    hasTavilyKey: false,
+    hasSerperKey: false,
+    llmApiKeyMasked: "",
+    tavilyApiKeyMasked: "",
+    serperApiKeyMasked: "",
+  });
   const [testingGateway, setTestingGateway] = useState(false);
   const [liveChatModels, setLiveChatModels] = useState<string[]>([]);
   const [liveImageModels, setLiveImageModels] = useState<string[]>([]);
@@ -109,9 +118,22 @@ export default function SettingsModal({
           enableAutoSticker: true,
           enableAutoPhoto: true,
           ...(data?.settings || {}),
+          llmApiKey: "",
+          tavilyApiKey: "",
+          serperApiKey: "",
         };
+        const hasStoredLlmKey = Boolean(data?.settings?.hasConfiguredKey);
         if (active && data.success && data.settings) {
           setForm(loaded);
+          setSavedBaseUrl(loaded.llmBaseUrl || LOCAL_GATEWAY_BASE_URL);
+          setKeyStatus({
+            hasConfiguredKey: hasStoredLlmKey,
+            hasTavilyKey: Boolean(data.settings.hasTavilyKey),
+            hasSerperKey: Boolean(data.settings.hasSerperKey),
+            llmApiKeyMasked: String(data.settings.llmApiKeyMasked || ""),
+            tavilyApiKeyMasked: String(data.settings.tavilyApiKeyMasked || ""),
+            serperApiKeyMasked: String(data.settings.serperApiKeyMasked || ""),
+          });
         }
 
         // Auto-fetch live models from configured gateway /v1/models
@@ -120,7 +142,7 @@ export default function SettingsModal({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             baseUrl: loaded.llmBaseUrl,
-            apiKey: loaded.llmApiKey,
+            useStoredKey: hasStoredLlmKey,
             chatModel: loaded.llmModel,
             imageModel: loaded.imageModel,
           }),
@@ -162,12 +184,29 @@ export default function SettingsModal({
         body: JSON.stringify(form),
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
+        setSavedBaseUrl(data.settings?.llmBaseUrl || form.llmBaseUrl);
+        setKeyStatus({
+          hasConfiguredKey: Boolean(data.settings?.hasConfiguredKey),
+          hasTavilyKey: Boolean(data.settings?.hasTavilyKey),
+          hasSerperKey: Boolean(data.settings?.hasSerperKey),
+          llmApiKeyMasked: String(data.settings?.llmApiKeyMasked || ""),
+          tavilyApiKeyMasked: String(data.settings?.tavilyApiKeyMasked || ""),
+          serperApiKeyMasked: String(data.settings?.serperApiKeyMasked || ""),
+        });
+        setForm((prev) => ({
+          ...prev,
+          llmApiKey: "",
+          tavilyApiKey: "",
+          serperApiKey: "",
+        }));
         setStatusMsg("✓ 配置已保存并实时生效");
         onSaved?.(data.settings);
         setTimeout(() => {
           onClose();
         }, 450);
+      } else {
+        setStatusMsg(data?.error || "保存失败，请检查配置");
       }
     } catch {
       setStatusMsg("保存失败，请重试");
@@ -180,12 +219,18 @@ export default function SettingsModal({
     setTestingGateway(true);
     setGatewayTestResult(null);
     try {
+      const targetBaseUrl = (overrideBaseUrl || form.llmBaseUrl || "").trim();
+      const canUseStored =
+        !form.llmApiKey.trim() &&
+        keyStatus.hasConfiguredKey &&
+        targetBaseUrl.replace(/\/$/, "") === savedBaseUrl.replace(/\/$/, "");
       const res = await fetch("/api/settings/test-gateway", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          baseUrl: overrideBaseUrl || form.llmBaseUrl,
+          baseUrl: targetBaseUrl,
           apiKey: form.llmApiKey,
+          useStoredKey: canUseStored,
           chatModel: overrideModel || form.llmModel,
           imageModel: form.imageModel,
         }),
@@ -387,9 +432,16 @@ export default function SettingsModal({
 
           {/* API Key + Gateway Connectivity Check */}
           <div className="space-y-2">
-            <label className="block text-[var(--text-secondary)]">
-              调用密钥 API Key（若本地网关显示「未登录」，请在网关客户端登录后复制密钥填入；支持免密直连也可留空）
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-[var(--text-secondary)]">
+                调用密钥 API Key（若本地网关显示「未登录」，请在网关客户端登录后复制密钥填入；支持免密直连也可留空）
+              </label>
+              {keyStatus.hasConfiguredKey && (
+                <span className="shrink-0 text-[10.5px] text-emerald-600 dark:text-emerald-400 font-medium font-mono">
+                  已配置：{keyStatus.llmApiKeyMasked || "******"}
+                </span>
+              )}
+            </div>
             <div className="flex gap-2">
               <input
                 type="password"
@@ -397,7 +449,11 @@ export default function SettingsModal({
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, llmApiKey: e.target.value }))
                 }
-                placeholder="sk-... / 本地网关调用密钥（可留空尝试直连）"
+                placeholder={
+                  keyStatus.hasConfiguredKey
+                    ? `已配置 ${keyStatus.llmApiKeyMasked || "******"}（留空保存将保留现有密钥）`
+                    : "sk-... / 本地网关调用密钥（可留空尝试直连）"
+                }
                 className="flex-1 px-3 py-2 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-hairline,var(--border-subtle))] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--border-strong)] focus:ring-2 focus:ring-[var(--focus-ring-color,rgba(24,169,153,0.22))] transition-all duration-150"
               />
               <button
@@ -573,27 +629,49 @@ export default function SettingsModal({
             )}
 
             {form.searchProvider === "tavily" && (
-              <input
-                type="password"
-                value={form.tavilyApiKey}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, tavilyApiKey: e.target.value }))
-                }
-                placeholder="输入 Tavily API Key (tvly-...)"
-                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)] text-xs"
-              />
+              <div className="space-y-1">
+                {keyStatus.hasTavilyKey && (
+                  <div className="text-[10.5px] text-emerald-600 dark:text-emerald-400 font-mono">
+                    已配置：{keyStatus.tavilyApiKeyMasked || "******"}（留空保存将保留现有密钥）
+                  </div>
+                )}
+                <input
+                  type="password"
+                  value={form.tavilyApiKey}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, tavilyApiKey: e.target.value }))
+                  }
+                  placeholder={
+                    keyStatus.hasTavilyKey
+                      ? "留空保留已配置 Tavily Key，输入新密钥将覆盖"
+                      : "输入 Tavily API Key (tvly-...)"
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)] text-xs"
+                />
+              </div>
             )}
 
             {form.searchProvider === "serper" && (
-              <input
-                type="password"
-                value={form.serperApiKey}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, serperApiKey: e.target.value }))
-                }
-                placeholder="输入 Serper API Key"
-                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)] text-xs"
-              />
+              <div className="space-y-1">
+                {keyStatus.hasSerperKey && (
+                  <div className="text-[10.5px] text-emerald-600 dark:text-emerald-400 font-mono">
+                    已配置：{keyStatus.serperApiKeyMasked || "******"}（留空保存将保留现有密钥）
+                  </div>
+                )}
+                <input
+                  type="password"
+                  value={form.serperApiKey}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, serperApiKey: e.target.value }))
+                  }
+                  placeholder={
+                    keyStatus.hasSerperKey
+                      ? "留空保留已配置 Serper Key，输入新密钥将覆盖"
+                      : "输入 Serper API Key"
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)] text-xs"
+                />
+              </div>
             )}
 
             {/* Live Search Tester */}

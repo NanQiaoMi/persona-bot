@@ -10,6 +10,8 @@ import {
 } from '@/lib/persona/eval/distill-fidelity';
 import { generateSyntheticChat } from '../tests/fixtures/synthetic-chat';
 
+const DEFAULT_MIN_SCORE = 60;
+
 interface CliArgs {
   offline: boolean;
   filePath?: string;
@@ -17,6 +19,7 @@ interface CliArgs {
   self?: string;
   limit: number;
   writeBaseline: boolean;
+  minScore: number;
 }
 
 function parseCliArgs(argv: string[]): CliArgs {
@@ -26,6 +29,7 @@ function parseCliArgs(argv: string[]): CliArgs {
   let self: string | undefined;
   let limit = 20;
   let writeBaseline = false;
+  let minScore = DEFAULT_MIN_SCORE;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -46,9 +50,13 @@ function parseCliArgs(argv: string[]): CliArgs {
       const n = Number(argv[i + 1]);
       if (Number.isFinite(n) && n > 0) limit = Math.floor(n);
       i += 1;
+    } else if (arg === '--min-score' && argv[i + 1]) {
+      const n = Number(argv[i + 1]);
+      if (Number.isFinite(n) && n >= 0) minScore = n;
+      i += 1;
     }
   }
-  return { offline, filePath, target, self, limit, writeBaseline };
+  return { offline, filePath, target, self, limit, writeBaseline, minScore };
 }
 
 async function main() {
@@ -224,6 +232,15 @@ async function main() {
         await fs.writeFile(baselinePath, markdown, 'utf8');
         console.log(`✅ 已更新基线报告：${baselinePath}`);
       }
+    }
+
+    if (report.total < args.minScore) {
+      console.error(
+        `❌ 蒸馏还原度评测未达标：当前总分 ${report.total} 低于最低阈值 ${args.minScore}（可通过 --min-score 调整阈值）`
+      );
+      process.exitCode = 1;
+    } else {
+      console.log(`✅ 蒸馏还原度评测达标：总分 ${report.total} >= 最低阈值 ${args.minScore}`);
     }
   } finally {
     if (prevRoot === undefined) delete process.env.PERSONABOT_DATA_ROOT;

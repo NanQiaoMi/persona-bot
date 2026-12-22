@@ -1,3 +1,4 @@
+import { BodyTooLargeError, InvalidJsonBodyError, readJsonWithLimit } from '@/lib/http/body-limit';
 import { type ChatFormat } from '@/lib/parsers';
 import { distillPersona } from '@/lib/persona/distiller';
 import { PersonaMode } from '@/lib/storage/types';
@@ -5,6 +6,7 @@ import { PersonaMode } from '@/lib/storage/types';
 export const dynamic = 'force-dynamic';
 
 const HEARTBEAT_INTERVAL_MS = 15000;
+const MAX_BODY_BYTES = 20 * 1024 * 1024;
 
 interface DistillStreamBody {
   name?: unknown;
@@ -44,8 +46,18 @@ function asDateRange(value: unknown): { start?: string; end?: string } | undefin
 export async function POST(request: Request) {
   let body: DistillStreamBody;
   try {
-    body = (await request.json()) as DistillStreamBody;
-  } catch {
+    const parsed = await readJsonWithLimit<DistillStreamBody>(request, MAX_BODY_BYTES);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new InvalidJsonBodyError('请求参数格式有误，请刷新后重试');
+    }
+    body = parsed;
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) {
+      return new Response(JSON.stringify({ error: err.message }), {
+        status: 413,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
     return new Response(JSON.stringify({ error: '请求参数格式有误，请刷新后重试' }), {
       status: 400,
       headers: { 'Content-Type': 'application/json' },

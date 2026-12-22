@@ -179,7 +179,8 @@ export function mapGatewaySearchResult(data: GatewaySearchPayload): SearchResult
 
 async function searchWithGateway(
   rawInput: string,
-  settings?: Partial<RuntimeSettings>
+  settings?: Partial<RuntimeSettings>,
+  signal?: AbortSignal
 ): Promise<GatewaySearchOutcome> {
   const url = resolveGatewaySearchUrl(settings);
   if (!url) throw new Error('Gateway search URL not configured');
@@ -189,13 +190,16 @@ async function searchWithGateway(
   if (cached && Date.now() - cached.at < GATEWAY_CACHE_TTL_MS) return cached.outcome;
 
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const apiKey = (settings?.llmApiKey || '').trim();
+  const apiKey = (settings?.llmApiKey || process.env.LLM_API_KEY || '').trim();
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  const fetchSignal = signal
+    ? AbortSignal.any([signal, AbortSignal.timeout(GATEWAY_SEARCH_TIMEOUT_MS)])
+    : AbortSignal.timeout(GATEWAY_SEARCH_TIMEOUT_MS);
   const res = await fetch(url, {
     method: 'POST',
     headers,
     body: JSON.stringify({ prompt }),
-    signal: AbortSignal.timeout(GATEWAY_SEARCH_TIMEOUT_MS),
+    signal: fetchSignal,
   });
   if (!res.ok) throw new Error(`Gateway search status ${res.status}`);
   const payload = (await res.json()) as GatewaySearchPayload;
@@ -328,13 +332,14 @@ async function searchBuiltinFree(query: string): Promise<SearchResultItem[]> {
  */
 export async function performDeepSearch(
   rawInput: string,
-  settings?: Partial<RuntimeSettings>
+  settings?: Partial<RuntimeSettings>,
+  options?: { signal?: AbortSignal }
 ): Promise<DeepSearchResponse> {
   const query = extractSearchQuery(rawInput);
 
   if (settings?.searchProvider === 'gateway') {
     try {
-      const { results, answer } = await searchWithGateway(rawInput, settings);
+      const { results, answer } = await searchWithGateway(rawInput, settings, options?.signal);
       if (results.length > 0) {
         return {
           query: rawInput.trim().slice(0, 80),

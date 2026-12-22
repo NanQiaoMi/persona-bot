@@ -3,6 +3,7 @@ import {
   executeGrokChatTurn,
   StreamEvent,
 } from '@/lib/grok/stream-orchestrator';
+import { throwIfStopped } from '@/lib/chat/turn-stop';
 import { getMascotConfigForPersona } from '@/components/workspace/mascot-palette';
 import { detectGroupIntent } from '@/lib/group/director';
 import { createBotFromIntent, createdReplyText } from '@/lib/persona/chat-create';
@@ -176,6 +177,7 @@ export async function executeMasterBotTurn(
           deepSearch: Boolean(req.deepSearch),
           requestPhoto: false,
           modelId: req.modelId,
+          signal: req.signal,
         });
 
         completedCount += 1;
@@ -206,6 +208,21 @@ export async function executeMasterBotTurn(
       }
     })
   );
+
+  if (req.signal?.aborted) {
+    // 你点了「停止」：只留下你说的话，不写半截汇总
+    await storageRepo.appendMessages('master-bot', [
+      {
+        id: `msg_${startMs}_user`,
+        role: 'user',
+        content: lastUserText,
+        timestamp: lastUserMsgObj.timestamp || new Date(startMs).toISOString(),
+        imageUrl: lastUserMsgObj.imageUrl,
+        mode: req.mode || 'analytical',
+      },
+    ]);
+    throwIfStopped(req.signal);
+  }
 
   onEvent?.({
     type: 'status',

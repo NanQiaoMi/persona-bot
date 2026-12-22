@@ -15,6 +15,24 @@ export function normalizeChatText(raw: string): string {
     .replace(/\u00a0/g, ' ');
 }
 
+/**
+ * 纯 TS 解码上传的聊天记录字节流：
+ * 优先按严格 UTF-8 (`fatal: true`) 解码；若 UTF-8 校验失败（常见于 Windows 微信/QQ 导出的 GBK/GB18030 文件），
+ * 回退到 Node/Web 标准内置的 `gb18030` 解码器，严禁引入外部子进程。
+ */
+export function decodeChatLogBytes(input: ArrayBuffer | Uint8Array): string {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    try {
+      return new TextDecoder('gb18030').decode(bytes);
+    } catch {
+      return new TextDecoder('utf-8').decode(bytes);
+    }
+  }
+}
+
 /** 取前 n 行做格式嗅探，避免大文件重复扫描 */
 export function firstLines(text: string, n = 200): string {
   if (!text) return '';

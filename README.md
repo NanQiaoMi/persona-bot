@@ -74,7 +74,7 @@ npm run dev
 | `LLM_API_KEY` | 模型 API 密钥（本地网关可留空） | 空（离线兜底） |
 | `LLM_MODEL` | 默认对话模型 | `gpt-5.6` |
 | `PERSONABOT_DATA_ROOT` | 自定义本地数据根目录（覆盖 `exes/` 与 `.data/` 位置） | 项目根目录 |
-| `MONGODB_URI` | 可选 MongoDB 连接串，配置后启用数据库适配 | 空（纯本地存储） |
+| `MONGODB_URI` | 可选 MongoDB 连接串（仅账号登录体系等数据库路由使用；角色/对话统一仓储当前以本地文件 `exes/` + `.data/` 为主） | 空（纯本地存储） |
 | `TAVILY_API_KEY` / `SERPER_API_KEY` | 可选高精度联网搜索 Key | 免 Key 公开检索 |
 | `JWT_SECRET` / `ENCRYPTION_KEY` | 启用账号登录体系时的签名与加密密钥 | — |
 
@@ -97,8 +97,8 @@ persona-bot/
 │       ├── emotion/            # PAD 三维情绪引擎、6 原型×3 档脾气与 4 档关系阶段
 │       ├── grok/               # DeepSearch 联网、人格模式、主动破冰与 SSE 流式编排
 │       ├── parsers/            # 纯 TS 9 格式聊天记录自动识别与解析器
-│       ├── persona/            # 五阶段蒸馏、corpus/ 语料包与增量追加、自进化、Prompt 组装与 eval/
-│       └── storage/            # 统一存储仓储层（本地 exes/ + .data/、快照回滚、灵魂包、可选 MongoDB）
+│       ├── persona/            # 多阶段蒸馏（8 个 DistillStageId）、corpus/ 语料包与增量追加、自进化、Prompt 组装与 eval/
+│       └── storage/            # 统一存储仓储层（本地 exes/ + .data/ 为主、快照回滚与灵魂包）
 ├── eval/                       # 对抗剧本评测 (persona-live-eval.ts) 与蒸馏还原度评测 (distill-fidelity.ts)
 ├── tests/                      # Vitest 自动化测试套件与合成聊天 fixture
 └── docs/                       # 架构文档、ADR 决策记录、演进计划与评测基线
@@ -139,7 +139,7 @@ npm run build                          # 构建 Next.js 生产版本
 
 - **全栈框架**: Next.js 16 (App Router) + React 19 + TypeScript 5
 - **样式**: Tailwind CSS v4 + CSS Variables（深空暗色 / 清爽亮色双主题）
-- **存储**: 本地结构化文件仓储（默认 `exes/` + `.data/`，可选 MongoDB + Mongoose）
+- **存储**: 本地结构化文件仓储为主（`exes/` + `.data/`；`MONGODB_URI` 仅用于账号体系等可选 MongoDB 路由）
 - **测试与 CI**: Vitest + ESLint + TypeScript + GitHub Actions
 
 ## 许可证

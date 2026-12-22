@@ -34,20 +34,49 @@ const FORMAT_NAMES: Record<string, string> = {
   'loose-colon': '纯文本（昵称: 内容）',
 };
 
+/** JSON 完整解析嗅探的字符上限（高于 20MB 上传上限，避免合法大 JSON 被截断破坏语法） */
+const MAX_JSON_SNIFF_CHARS = 25 * 1024 * 1024;
+
+function sniffOversizedJson(prefix: string): { format: 'telegram-json' | 'generic-json'; score: number } | null {
+  if (/"messages"\s*:\s*\[/.test(prefix) && /"from"\s*:/.test(prefix) && /"date(?:_unixtime)?"\s*:/.test(prefix)) {
+    return { format: 'telegram-json', score: 0.75 };
+  }
+  if (
+    /"(?:sender|from|name|nickname|talker|author|user)"\s*:/.test(prefix) &&
+    /"(?:content|text|message|msg|body)"\s*:/.test(prefix)
+  ) {
+    return { format: 'generic-json', score: 0.65 };
+  }
+  return null;
+}
+
 export function detectFormat(text: string, filename?: string): FormatDetection {
   const normalized = normalizeChatText(text);
+  const trimmed = normalized.trim();
   const sample = firstLines(normalized, 200);
-  const jsonInput = normalized.length > 2_000_000 ? normalized.slice(0, 2_000_000) : normalized;
+  const startsLikeJson = /^[\[{]/.test(trimmed);
+
+  const jsonCandidates = startsLikeJson
+    ? normalized.length <= MAX_JSON_SNIFF_CHARS
+      ? JSON_PARSERS.map((parser) => ({
+          parser,
+          score: parser.sniff(normalized, filename),
+        }))
+      : (() => {
+          const heuristic = sniffOversizedJson(trimmed.slice(0, 65536));
+          return JSON_PARSERS.map((parser) => ({
+            parser,
+            score: heuristic && heuristic.format === parser.format ? heuristic.score : 0,
+          }));
+        })()
+    : JSON_PARSERS.map((parser) => ({ parser, score: 0 }));
 
   const candidates = [
     ...LINE_PARSERS.map((parser) => ({
       parser,
       score: parser.sniff(sample, filename),
     })),
-    ...JSON_PARSERS.map((parser) => ({
-      parser,
-      score: parser.sniff(jsonInput, filename),
-    })),
+    ...jsonCandidates,
   ];
 
   let best = candidates[0];
@@ -64,7 +93,6 @@ export function detectFormat(text: string, filename?: string): FormatDetection {
   }
 
   // JSON 文件坏了或不是聊天记录时，不要退回纯文本把 {"messages" 当成发送人
-  const trimmed = normalized.trim();
   const looksLikeJson =
     /^\{/.test(trimmed) ||
     /^\[\s*[{"\d-]/.test(trimmed) ||

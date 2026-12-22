@@ -30,6 +30,7 @@ import {
   StreamEvent,
 } from '@/lib/grok/stream-orchestrator';
 import { messagePreviewText } from '@/lib/chat/preview';
+import { TurnStoppedError } from '@/lib/chat/turn-stop';
 import { QUICK_REACTIONS } from '@/lib/group/ambient-lines';
 import { evolveTurnEmotion } from '@/lib/emotion/turn';
 import { resolveLlmConfig } from '@/lib/llm/client';
@@ -61,6 +62,8 @@ export interface GroupTurnRequest {
   now?: Date;
   /** 客户端已断开连接时返回 true，跳过打字等待 */
   shouldSkipDelays?: () => boolean;
+  /** 你点了「停止」：没说完的人不再继续说，已经发出的保留 */
+  signal?: AbortSignal;
 }
 
 const USER_LABEL = '我（群主）';
@@ -349,7 +352,8 @@ export async function executeGroupTurn(
   const maxTurns = speakers.length + GROUP_MAX_BOT_CHAIN;
   let turnsDone = 0;
 
-  while (queue.length > 0 && turnsDone < maxTurns) {
+  const stopped = () => Boolean(req.signal?.aborted);
+  while (queue.length > 0 && turnsDone < maxTurns && !stopped()) {
     const item = queue.shift()!;
     const { persona } = item;
     const meta = metaBySlug.get(persona.slug) || botMeta(persona);
@@ -372,6 +376,7 @@ export async function executeGroupTurn(
         memberMedia = cards;
       },
     });
+    if (stopped()) break;
     const roundCards = !visualUsed && canCallUpstream && memberMedia.length > 0 ? memberMedia.slice(0, 1) : [];
     if (roundCards.length > 0) visualUsed = true;
 
@@ -392,6 +397,7 @@ export async function executeGroupTurn(
         computeRealisticTypingDelayMs(text, turnsDone === 0 && i === 0 ? 0 : 1),
         req.shouldSkipDelays
       );
+      if (stopped()) break;
       const msg: ConversationMessage = {
         id: nextId(persona.slug),
         role: 'assistant',
@@ -446,10 +452,14 @@ export async function executeGroupTurn(
   const quiet = members.filter(
     (m) => !spokenThisRound.includes(m.slug) && availabilityOf(m.slug) === 'free'
   );
-  if (!req.kickoff && quiet.length > 0 && Math.random() < (req.reactionChance ?? 0.2)) {
+  if (!stopped() && !req.kickoff && quiet.length > 0 && Math.random() < (req.reactionChance ?? 0.2)) {
     const reactor = quiet[Math.floor(Math.random() * quiet.length) % quiet.length];
     const text = QUICK_REACTIONS[Math.floor(Math.random() * QUICK_REACTIONS.length) % QUICK_REACTIONS.length];
     await sleep(800 + Math.random() * 1500, req.shouldSkipDelays);
+    if (stopped()) {
+      await persist(group, newMessages);
+      throw new TurnStoppedError();
+    }
     const msg: ConversationMessage = {
       id: nextId(reactor.slug),
       role: 'assistant',
@@ -465,6 +475,7 @@ export async function executeGroupTurn(
   }
 
   await persist(group, newMessages);
+  if (stopped()) throw new TurnStoppedError();
   const last = newMessages[newMessages.length - 1];
   onEvent?.({ type: 'done', message: last, messages: newMessages });
   return newMessages;
@@ -559,6 +570,7 @@ export async function generateMemberReply(params: {
       requestSticker: false,
       modelId: req.modelId,
       skipPersistence: true,
+      signal: req.signal,
       presenceAt: params.presenceAt,
       extraSystemPrompt: [
         directive,
@@ -580,6 +592,8 @@ export async function generateMemberReply(params: {
     // 只发了图：照片配一句短话，表情包不配字
     return visual.length > 0 ? mediaOnlyBursts(visual, `${persona.slug}:${params.triggerText || ''}`) : offline();
   } catch (err) {
+    // 你点了「停止」：外层会直接收尾，不用离线话术顶替
+    if (err instanceof TurnStoppedError) return [];
     console.warn(`[group] ${persona.slug} 生成失败，改用离线群聊话术：`, err);
     return offline();
   }

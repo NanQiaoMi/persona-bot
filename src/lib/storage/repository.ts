@@ -1,4 +1,6 @@
+import crypto from 'crypto';
 import fs from 'fs/promises';
+import { decryptSecret, encryptSecret } from '@/lib/auth/crypto';
 import { messagePreviewText } from '@/lib/chat/preview';
 import type { OutreachState } from '@/lib/proactive/scheduler';
 import path from 'path';
@@ -12,6 +14,7 @@ import {
   newLearnedId,
   PersonaSpec,
   renderPersonaMarkdown,
+  type TemperamentArchetype,
 } from '@/lib/persona/spec';
 import {
   ConversationMemoryState,
@@ -30,6 +33,7 @@ import {
   RuntimeSettings,
   SceneAsset,
   SnapshotKind,
+  SulkingState,
   WorldState,
 } from './types';
 
@@ -112,6 +116,136 @@ async function fileExists(targetPath: string): Promise<boolean> {
   }
 }
 
+export class CorruptJsonError extends Error {
+  readonly code = 'CORRUPT_JSON';
+  readonly filePath: string;
+  readonly quarantinePath: string | null;
+
+  constructor(filePath: string, quarantinePath: string | null, cause?: unknown) {
+    super(
+      `JSON 文件已损坏: ${path.basename(filePath)}${quarantinePath ? `（已隔离至 ${path.basename(quarantinePath)}）` : ''}`
+    );
+    this.name = 'CorruptJsonError';
+    this.filePath = filePath;
+    this.quarantinePath = quarantinePath;
+    if (cause !== undefined) {
+      (this as { cause?: unknown }).cause = cause;
+    }
+  }
+}
+
+export class EmotionVersionConflictError extends Error {
+  readonly code = 'EMOTION_VERSION_CONFLICT';
+  readonly status = 409;
+  readonly expectedVersion: number;
+  readonly currentVersion: number;
+
+  constructor(expectedVersion: number, currentVersion: number) {
+    super(`情绪状态版本冲突（期望 v${expectedVersion}，当前 v${currentVersion}）`);
+    this.name = 'EmotionVersionConflictError';
+    this.expectedVersion = expectedVersion;
+    this.currentVersion = currentVersion;
+  }
+}
+
+export interface UpdateEmotionOptions {
+  expectedVersion?: number;
+  intimacyDelta?: number;
+  preserveSulkingIfOmitted?: boolean;
+}
+
+const VALID_TEMPERAMENT_ARCHETYPES = new Set<TemperamentArchetype>([
+  'snappy',
+  'tsundere',
+  'hurt',
+  'cold',
+  'avoidant',
+  'jealous',
+]);
+
+const VALID_PERSONA_MODES = new Set<PersonaMode>([
+  'authentic',
+  'fun',
+  'companion',
+  'analytical',
+]);
+
+function normalizeSulkingState(rawSulk: unknown): SulkingState | undefined {
+  if (
+    !isRecord(rawSulk) ||
+    (rawSulk.level !== 1 && rawSulk.level !== 2 && rawSulk.level !== 3) ||
+    typeof rawSulk.reason !== 'string' ||
+    typeof rawSulk.since !== 'string' ||
+    typeof rawSulk.remainingTurns !== 'number' ||
+    !Number.isFinite(rawSulk.remainingTurns) ||
+    rawSulk.remainingTurns <= 0
+  ) {
+    return undefined;
+  }
+
+  const normalized: SulkingState = {
+    level: rawSulk.level,
+    reason: rawSulk.reason,
+    remainingTurns: Math.floor(rawSulk.remainingTurns),
+    since: rawSulk.since,
+  };
+
+  if (
+    typeof rawSulk.archetype === 'string' &&
+    VALID_TEMPERAMENT_ARCHETYPES.has(rawSulk.archetype as TemperamentArchetype)
+  ) {
+    normalized.archetype = rawSulk.archetype as TemperamentArchetype;
+  }
+
+  if (Array.isArray(rawSulk.grudges)) {
+    const cleanGrudges = rawSulk.grudges
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .map((item) => item.trim());
+    if (cleanGrudges.length > 0) {
+      normalized.grudges = cleanGrudges;
+    }
+  }
+
+  return normalized;
+}
+
+type PadPoint = { p: number; a: number; d: number };
+
+function isValidPadPoint(point: unknown): point is PadPoint {
+  return (
+    isRecord(point) &&
+    typeof point.p === 'number' &&
+    Number.isFinite(point.p) &&
+    typeof point.a === 'number' &&
+    Number.isFinite(point.a) &&
+    typeof point.d === 'number' &&
+    Number.isFinite(point.d)
+  );
+}
+
+function padEquals(a: PadPoint, b: PadPoint): boolean {
+  return Math.abs(a.p - b.p) < 1e-6 && Math.abs(a.a - b.a) < 1e-6 && Math.abs(a.d - b.d) < 1e-6;
+}
+
+function mergeRecentPad(
+  current: PadPoint[] | undefined,
+  incoming: PadPoint[] | undefined
+): PadPoint[] | undefined {
+  const cur = Array.isArray(current) ? current.filter(isValidPadPoint) : [];
+  const inc = Array.isArray(incoming) ? incoming.filter(isValidPadPoint) : [];
+  if (inc.length === 0) return cur.length > 0 ? cur.slice(-5) : undefined;
+  if (cur.length === 0) return inc.slice(-5);
+
+  const merged = [...cur];
+  for (const pt of inc) {
+    const alreadyPresent = merged.some((existing) => padEquals(existing, pt));
+    if (!alreadyPresent) {
+      merged.push(pt);
+    }
+  }
+  return merged.slice(-5);
+}
+
 /**
  * 原子写入：先写临时文件再改名替换，读的一方永远看到完整的旧内容或新内容，
  * 不会读到「刚清空、还没写完」的半截文件（并发读写同一个角色时会发生）。
@@ -121,7 +255,7 @@ async function writeFileAtomic(
   data: string,
   encoding: BufferEncoding = 'utf-8'
 ): Promise<void> {
-  const tmp = `${targetPath}.${process.pid}.${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.tmp`;
+  const tmp = `${targetPath}.${process.pid}.${Date.now().toString(36)}.${crypto.randomUUID()}.tmp`;
   try {
     await fs.writeFile(tmp, data, encoding);
     await fs.rename(tmp, targetPath);
@@ -131,13 +265,60 @@ async function writeFileAtomic(
   }
 }
 
-async function readJsonSafe<T>(targetPath: string, fallback: T): Promise<T> {
+async function quarantineCorruptFile(targetPath: string): Promise<string | null> {
+  const stamp = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+  const quarantinePath = `${targetPath}.corrupt-${stamp}`;
   try {
-    const raw = await fs.readFile(targetPath, 'utf-8');
-    return JSON.parse(raw) as T;
+    await fs.rename(targetPath, quarantinePath);
+    return quarantinePath;
   } catch {
+    try {
+      await fs.copyFile(targetPath, quarantinePath);
+      return quarantinePath;
+    } catch {
+      return null;
+    }
+  }
+}
+
+async function readJsonSafe<T>(
+  targetPath: string,
+  fallback: T,
+  options?: { strict?: boolean }
+): Promise<T> {
+  let raw: string;
+  try {
+    raw = await fs.readFile(targetPath, 'utf-8');
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | undefined)?.code;
+    if (code === 'ENOENT') {
+      return fallback;
+    }
+    console.error(`[storage] Failed to read JSON file ${targetPath}:`, err);
+    if (options?.strict) {
+      throw err;
+    }
     return fallback;
   }
+
+  try {
+    return JSON.parse(raw) as T;
+  } catch (err) {
+    const quarantinePath = await quarantineCorruptFile(targetPath);
+    console.error(
+      `[storage] Corrupt JSON detected at ${targetPath}` +
+        (quarantinePath ? `; quarantined to ${quarantinePath}` : ''),
+      err
+    );
+    if (options?.strict) {
+      throw new CorruptJsonError(targetPath, quarantinePath, err);
+    }
+    return fallback;
+  }
+}
+
+export async function readJsonStrict<T>(targetPath: string): Promise<T | null> {
+  return readJsonSafe<T | null>(targetPath, null, { strict: true });
 }
 
 async function readTextSafe(targetPath: string, fallback = ''): Promise<string> {
@@ -326,13 +507,30 @@ export class UnifiedStorageRepository {
 
     const now = new Date().toISOString();
     const name = String(meta.name || safeSlug);
+    const isPreset = Boolean(meta.isPreset);
+    const ownerId =
+      meta.ownerId === null
+        ? null
+        : typeof meta.ownerId === 'string'
+          ? meta.ownerId
+          : isPreset
+            ? null
+            : undefined;
+    const emotionVersion =
+      typeof emotionRaw.version === 'number' && Number.isFinite(emotionRaw.version)
+        ? emotionRaw.version
+        : typeof meta.emotionVersion === 'number' && Number.isFinite(meta.emotionVersion)
+          ? meta.emotionVersion
+          : 0;
 
     return {
       slug: safeSlug,
       name,
       version: String(meta.version || 'v2.0'),
-      isPreset: Boolean(meta.isPreset),
+      isPreset,
       isMaster: Boolean(meta.isMaster) || safeSlug === 'master-bot',
+      ownerId,
+      emotionVersion,
       defaultMode: (meta.defaultMode as PersonaMode) || 'authentic',
       profile: {
         mbti: (legacyProfile.mbti as string) || undefined,
@@ -375,26 +573,12 @@ export class UnifiedStorageRepository {
       memoriesMd,
       aiProfileMd,
       emotionState: (() => {
-        const merged = {
+        const merged: PersonaEmotionSnapshot = {
           ...defaultEmotionSnapshot(),
           ...emotionRaw,
+          version: emotionVersion,
         };
-        const rawSulk = emotionRaw.sulking;
-        const validSulk =
-          isRecord(rawSulk) &&
-          (rawSulk.level === 1 || rawSulk.level === 2 || rawSulk.level === 3) &&
-          typeof rawSulk.reason === 'string' &&
-          typeof rawSulk.since === 'string' &&
-          typeof rawSulk.remainingTurns === 'number' &&
-          Number.isFinite(rawSulk.remainingTurns) &&
-          rawSulk.remainingTurns > 0
-            ? {
-                level: rawSulk.level,
-                reason: rawSulk.reason,
-                remainingTurns: Math.floor(rawSulk.remainingTurns),
-                since: rawSulk.since,
-              }
-            : undefined;
+        const validSulk = normalizeSulkingState(emotionRaw.sulking);
         return validSulk ? { ...merged, sulking: validSulk } : { ...merged, sulking: undefined };
       })(),
       intimacy: typeof meta.intimacy === 'number' ? meta.intimacy : 60,
@@ -427,9 +611,26 @@ export class UnifiedStorageRepository {
     const now = new Date().toISOString();
     // spec 是 6/7/纠偏小节的唯一来源：写入时从 spec 重新渲染 persona.md，保证两者一致
     const spec = ensurePersonaSpec(record.personaMd || '', record.spec);
+    const isPreset = Boolean(record.isPreset);
+    const ownerId = isPreset ? null : record.ownerId;
+    const emotionVersion =
+      typeof record.emotionVersion === 'number' && Number.isFinite(record.emotionVersion)
+        ? record.emotionVersion
+        : typeof record.emotionState?.version === 'number' && Number.isFinite(record.emotionState.version)
+          ? record.emotionState.version
+          : 0;
+    const normalizedEmotion: PersonaEmotionSnapshot = {
+      ...record.emotionState,
+      version: emotionVersion,
+      sulking: normalizeSulkingState(record.emotionState?.sulking),
+    };
     const normalized: PersonaRecord = {
       ...record,
       slug: safeSlug,
+      isPreset,
+      ownerId,
+      emotionVersion,
+      emotionState: normalizedEmotion,
       spec,
       personaMd: renderPersonaMarkdown(record.personaMd || '', spec.learned),
       updatedAt: now,
@@ -440,8 +641,10 @@ export class UnifiedStorageRepository {
       slug: normalized.slug,
       name: normalized.name,
       version: normalized.version,
-      isPreset: Boolean(normalized.isPreset),
+      isPreset: normalized.isPreset,
       isMaster: Boolean(normalized.isMaster) || safeSlug === 'master-bot',
+      ownerId: normalized.ownerId,
+      emotionVersion: normalized.emotionVersion,
       defaultMode: normalized.defaultMode,
       intimacy: normalized.intimacy,
       profile: normalized.profile,
@@ -451,23 +654,44 @@ export class UnifiedStorageRepository {
       updatedAt: normalized.updatedAt,
     };
 
-    await Promise.all([
-      writeFileAtomic(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 2), 'utf-8'),
-      writeFileAtomic(path.join(dir, 'persona.md'), normalized.personaMd || '', 'utf-8'),
-      writeFileAtomic(path.join(dir, 'memories.md'), normalized.memoriesMd || '', 'utf-8'),
-      writeFileAtomic(path.join(dir, 'ai_profile.md'), normalized.aiProfileMd || '', 'utf-8'),
-      writeFileAtomic(
-        path.join(dir, 'emotion.json'),
-        JSON.stringify(normalized.emotionState, null, 2),
-        'utf-8'
-      ),
-      writeFileAtomic(
-        path.join(dir, 'corrections.json'),
-        JSON.stringify(normalized.corrections || [], null, 2),
-        'utf-8'
-      ),
-      writeFileAtomic(path.join(dir, 'spec.json'), JSON.stringify(spec, null, 2), 'utf-8'),
-    ]);
+    // 两阶段暂存写入：先在内存中序列化并全部写完临时文件，再按顺序原子替换（meta.json 最后落盘作为提交点）
+    const batchId = `${process.pid}.${Date.now().toString(36)}.${crypto.randomUUID()}`;
+    const files: Array<{ target: string; tmp: string; data: string }> = [
+      { target: path.join(dir, 'persona.md'), tmp: '', data: normalized.personaMd || '' },
+      { target: path.join(dir, 'memories.md'), tmp: '', data: normalized.memoriesMd || '' },
+      { target: path.join(dir, 'ai_profile.md'), tmp: '', data: normalized.aiProfileMd || '' },
+      {
+        target: path.join(dir, 'emotion.json'),
+        tmp: '',
+        data: JSON.stringify(normalized.emotionState, null, 2),
+      },
+      {
+        target: path.join(dir, 'corrections.json'),
+        tmp: '',
+        data: JSON.stringify(normalized.corrections || [], null, 2),
+      },
+      { target: path.join(dir, 'spec.json'), tmp: '', data: JSON.stringify(spec, null, 2) },
+      { target: path.join(dir, 'meta.json'), tmp: '', data: JSON.stringify(meta, null, 2) },
+    ].map((entry) => ({
+      ...entry,
+      tmp: `${entry.target}.${batchId}.tmp`,
+    }));
+
+    const writtenTmps: string[] = [];
+    try {
+      for (const entry of files) {
+        await fs.writeFile(entry.tmp, entry.data, 'utf-8');
+        writtenTmps.push(entry.tmp);
+      }
+      for (const entry of files) {
+        await fs.rename(entry.tmp, entry.target);
+        const idx = writtenTmps.indexOf(entry.tmp);
+        if (idx >= 0) writtenTmps.splice(idx, 1);
+      }
+    } catch (err) {
+      await Promise.all(writtenTmps.map((tmp) => fs.rm(tmp, { force: true }).catch(() => {})));
+      throw err;
+    }
 
     return normalized;
   }
@@ -486,6 +710,7 @@ export class UnifiedStorageRepository {
       `assets:${safeSlug}`,
       `world:${safeSlug}`,
       `memory-state:${safeSlug}`,
+      `daily-life:${safeSlug}`,
     ];
     const runWithAllLocks = lockKeys.reduceRight<() => Promise<void>>(
       (next, key) => () => this.withLock(key, next),
@@ -509,14 +734,97 @@ export class UnifiedStorageRepository {
     slug: string,
     emotionState: PersonaEmotionSnapshot,
     intimacy: number,
-    relationship?: PersonaRecord['relationship']
+    relationship?: PersonaRecord['relationship'],
+    options?: UpdateEmotionOptions
   ): Promise<void> {
-    await this.updatePersona(slug, (persona) => ({
-      ...persona,
-      emotionState,
-      intimacy: Math.max(0, Math.min(100, Math.round(intimacy))),
-      relationship: relationship ?? persona.relationship,
-    }));
+    await this.updatePersona(slug, (persona) => {
+      const currentVersion = persona.emotionVersion ?? persona.emotionState.version ?? 0;
+      if (options?.expectedVersion !== undefined && options.expectedVersion !== currentVersion) {
+        throw new EmotionVersionConflictError(options.expectedVersion, currentVersion);
+      }
+
+      const currentEmotion = persona.emotionState;
+      const mergedRecentPad = mergeRecentPad(currentEmotion.recentPad, emotionState.recentPad);
+
+      // 合并 sulking：保留并发写入且更新的闹别扭状态，不因旧快照缺失而误清空
+      let mergedSulking: SulkingState | undefined;
+      const hasSulkingProp = Object.prototype.hasOwnProperty.call(emotionState, 'sulking');
+      if (hasSulkingProp) {
+        const normalizedIncoming = normalizeSulkingState(emotionState.sulking);
+        if (normalizedIncoming) {
+          if (currentEmotion.sulking?.grudges?.length) {
+            const combinedGrudges = Array.from(
+              new Set([
+                ...currentEmotion.sulking.grudges,
+                ...(normalizedIncoming.grudges || []),
+              ])
+            ).slice(-5);
+            mergedSulking =
+              combinedGrudges.length > 0
+                ? { ...normalizedIncoming, grudges: combinedGrudges }
+                : normalizedIncoming;
+          } else {
+            mergedSulking = normalizedIncoming;
+          }
+        } else if (options?.preserveSulkingIfOmitted) {
+          mergedSulking = currentEmotion.sulking;
+        } else if (currentEmotion.sulking) {
+          const curSince = Date.parse(currentEmotion.sulking.since);
+          const incUpdated = Date.parse(emotionState.lastUpdated || '');
+          // 如果锁内最新状态的 sulking 发生时间晚于本次传入快照时间，保留并发写入的 sulking
+          if (Number.isFinite(curSince) && Number.isFinite(incUpdated) && curSince > incUpdated) {
+            mergedSulking = currentEmotion.sulking;
+          } else {
+            mergedSulking = undefined;
+          }
+        }
+      } else {
+        mergedSulking = currentEmotion.sulking;
+      }
+
+      const nextVersion = currentVersion + 1;
+      const mergedEmotion: PersonaEmotionSnapshot = {
+        ...currentEmotion,
+        ...emotionState,
+        recentPad: mergedRecentPad,
+        sulking: mergedSulking,
+        lastUpdated: emotionState.lastUpdated || new Date().toISOString(),
+        version: nextVersion,
+      };
+
+      const nextIntimacy =
+        typeof options?.intimacyDelta === 'number' && Number.isFinite(options.intimacyDelta)
+          ? Math.max(0, Math.min(100, Math.round(persona.intimacy + options.intimacyDelta)))
+          : typeof intimacy === 'number' && Number.isFinite(intimacy)
+            ? Math.max(0, Math.min(100, Math.round(intimacy)))
+            : persona.intimacy;
+
+      let mergedRelationship = persona.relationship;
+      if (relationship) {
+        if (persona.relationship && persona.relationship.ledgerDate === relationship.ledgerDate) {
+          const prevChatMs = Date.parse(persona.relationship.lastChatAt || '');
+          const nextChatMs = Date.parse(relationship.lastChatAt || '');
+          mergedRelationship = {
+            ledgerDate: relationship.ledgerDate,
+            gainedToday: Math.max(persona.relationship.gainedToday, relationship.gainedToday),
+            lastChatAt:
+              Number.isFinite(prevChatMs) && (!Number.isFinite(nextChatMs) || prevChatMs > nextChatMs)
+                ? persona.relationship.lastChatAt
+                : relationship.lastChatAt,
+          };
+        } else {
+          mergedRelationship = relationship;
+        }
+      }
+
+      return {
+        ...persona,
+        emotionVersion: nextVersion,
+        emotionState: mergedEmotion,
+        intimacy: nextIntimacy,
+        relationship: mergedRelationship,
+      };
+    });
   }
 
   async addCorrection(slug: string, correction: Omit<CorrectionItem, 'id' | 'timestamp'>): Promise<PersonaRecord | null> {
@@ -779,87 +1087,242 @@ export class UnifiedStorageRepository {
     targetSlug: string,
     bundle: Partial<PersonaSoulBundle>
   ): Promise<PersonaRecord> {
-    if (
-      !bundle ||
-      !bundle.persona ||
-      typeof bundle.persona.name !== 'string' ||
-      typeof bundle.persona.personaMd !== 'string' ||
-      typeof bundle.persona.memoriesMd !== 'string'
-    ) {
-      throw new Error('无效的灵魂包格式：缺少必要的人格字段');
+    if (!isRecord(bundle)) {
+      throw new Error('无效的灵魂包格式：根节点必须是 JSON 对象');
     }
 
-    const safeTarget = sanitizeSlug(targetSlug);
-    const existing = await this.getPersona(safeTarget);
-    if (existing) {
-      await this.createSnapshot(
-        safeTarget,
-        '导入灵魂包前自动备份',
-        `导入来源：${bundle.persona.name}`
+    if (bundle.schemaVersion !== undefined && bundle.schemaVersion !== 1) {
+      throw new Error(
+        `不支持的灵魂包版本：${String(bundle.schemaVersion)}（当前仅支持 schemaVersion: 1）`
       );
     }
 
     const incoming = bundle.persona;
-    const saved = await this.savePersona({
-      slug: safeTarget,
-      name: incoming.name.trim() || existing?.name || safeTarget,
-      version: incoming.version || existing?.version || '2.0',
-      isPreset: existing?.isPreset ?? Boolean(incoming.isPreset),
-      isMaster: existing?.isMaster ?? (Boolean(incoming.isMaster) || safeTarget === 'master-bot'),
-      defaultMode: (incoming.defaultMode || existing?.defaultMode || 'authentic') as PersonaMode,
-      profile: {
-        ...(existing?.profile || {}),
-        ...(incoming.profile || {}),
-        personalityTags: Array.isArray(incoming.profile?.personalityTags)
-          ? incoming.profile.personalityTags
-          : existing?.profile?.personalityTags || [],
-      },
-      personaMd: incoming.personaMd,
-      memoriesMd: incoming.memoriesMd,
-      aiProfileMd:
-        typeof incoming.aiProfileMd === 'string'
-          ? incoming.aiProfileMd
-          : existing?.aiProfileMd || '',
-      emotionState: incoming.emotionState || existing?.emotionState || defaultEmotionSnapshot(),
-      intimacy:
-        typeof incoming.intimacy === 'number'
-          ? incoming.intimacy
-          : existing?.intimacy ?? 65,
-      corrections: Array.isArray(incoming.corrections)
-        ? incoming.corrections.slice(-50)
-        : existing?.corrections || [],
-      spec: incoming.spec,
-      createdAt: existing?.createdAt || incoming.createdAt || new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    });
-
-    if (Array.isArray(bundle.conversations)) {
-      await this.saveConversation(safeTarget, bundle.conversations.slice(-200));
+    if (
+      !isRecord(incoming) ||
+      typeof incoming.name !== 'string' ||
+      typeof incoming.personaMd !== 'string' ||
+      typeof incoming.memoriesMd !== 'string'
+    ) {
+      throw new Error('无效的灵魂包格式：缺少必要的人格字段');
     }
 
-    return saved;
+    const trimmedName = incoming.name.trim();
+    if (!trimmedName || trimmedName.length > 100) {
+      throw new Error('无效的灵魂包格式：角色名称为空或超过 100 字符上限');
+    }
+    if (incoming.personaMd.length > 500_000) {
+      throw new Error('无效的灵魂包格式：personaMd 超过 500KB 上限');
+    }
+    if (incoming.memoriesMd.length > 500_000) {
+      throw new Error('无效的灵魂包格式：memoriesMd 超过 500KB 上限');
+    }
+    if (incoming.aiProfileMd !== undefined) {
+      if (typeof incoming.aiProfileMd !== 'string' || incoming.aiProfileMd.length > 200_000) {
+        throw new Error('无效的灵魂包格式：aiProfileMd 类型非法或超过 200KB 上限');
+      }
+    }
+    if (
+      incoming.defaultMode !== undefined &&
+      !VALID_PERSONA_MODES.has(incoming.defaultMode as PersonaMode)
+    ) {
+      throw new Error(`无效的灵魂包格式：不支持的默认模式 ${String(incoming.defaultMode)}`);
+    }
+    if (
+      incoming.intimacy !== undefined &&
+      (typeof incoming.intimacy !== 'number' || !Number.isFinite(incoming.intimacy))
+    ) {
+      throw new Error('无效的灵魂包格式：intimacy 必须是合法数字');
+    }
+    if (incoming.profile !== undefined && !isRecord(incoming.profile)) {
+      throw new Error('无效的灵魂包格式：profile 必须是对象');
+    }
+    if (incoming.corrections !== undefined && !Array.isArray(incoming.corrections)) {
+      throw new Error('无效的灵魂包格式：corrections 必须是数组');
+    }
+    if (bundle.conversations !== undefined && !Array.isArray(bundle.conversations)) {
+      throw new Error('无效的灵魂包格式：conversations 必须是数组');
+    }
+    if (bundle.snapshots !== undefined && !Array.isArray(bundle.snapshots)) {
+      throw new Error('无效的灵魂包格式：snapshots 必须是数组');
+    }
+
+    const safeTarget = sanitizeSlug(targetSlug);
+    const existing = await this.getPersona(safeTarget);
+    const existedBefore = Boolean(existing);
+
+    if (existing) {
+      await this.createSnapshot(
+        safeTarget,
+        '导入灵魂包前自动备份',
+        `导入来源：${trimmedName}`
+      );
+    }
+
+    const incomingProfile = isRecord(incoming.profile)
+      ? (incoming.profile as unknown as PersonaRecord['profile'])
+      : undefined;
+    const incomingEmotion = isRecord(incoming.emotionState)
+      ? ({
+          ...defaultEmotionSnapshot(),
+          ...(incoming.emotionState as unknown as Partial<PersonaEmotionSnapshot>),
+          sulking: normalizeSulkingState(
+            (incoming.emotionState as Record<string, unknown>).sulking
+          ),
+        } as PersonaEmotionSnapshot)
+      : existing?.emotionState || defaultEmotionSnapshot();
+
+    try {
+      const saved = await this.savePersona({
+        slug: safeTarget,
+        name: trimmedName || existing?.name || safeTarget,
+        version:
+          typeof incoming.version === 'string' && incoming.version.trim()
+            ? incoming.version.slice(0, 32)
+            : existing?.version || '2.0',
+        isPreset: existing?.isPreset ?? Boolean(incoming.isPreset),
+        isMaster: existing?.isMaster ?? (Boolean(incoming.isMaster) || safeTarget === 'master-bot'),
+        ownerId: existing?.ownerId ?? (typeof incoming.ownerId === 'string' ? incoming.ownerId : undefined),
+        defaultMode: (incoming.defaultMode || existing?.defaultMode || 'authentic') as PersonaMode,
+        profile: {
+          ...(existing?.profile || {}),
+          ...(incomingProfile || {}),
+          personalityTags: Array.isArray(incomingProfile?.personalityTags)
+            ? incomingProfile.personalityTags
+                .filter((tag): tag is string => typeof tag === 'string' && tag.trim().length > 0)
+                .slice(0, 30)
+            : existing?.profile?.personalityTags || [],
+        },
+        personaMd: incoming.personaMd,
+        memoriesMd: incoming.memoriesMd,
+        aiProfileMd:
+          typeof incoming.aiProfileMd === 'string'
+            ? incoming.aiProfileMd
+            : existing?.aiProfileMd || '',
+        emotionState: incomingEmotion,
+        intimacy:
+          typeof incoming.intimacy === 'number'
+            ? Math.max(0, Math.min(100, Math.round(incoming.intimacy)))
+            : existing?.intimacy ?? 65,
+        corrections: Array.isArray(incoming.corrections)
+          ? (incoming.corrections as CorrectionItem[]).slice(-50)
+          : existing?.corrections || [],
+        spec: isRecord(incoming.spec)
+          ? (incoming.spec as unknown as PersonaSpec)
+          : undefined,
+        createdAt:
+          existing?.createdAt ||
+          (typeof incoming.createdAt === 'string' ? incoming.createdAt : new Date().toISOString()),
+        updatedAt: new Date().toISOString(),
+      });
+
+      if (Array.isArray(bundle.conversations)) {
+        await this.saveConversation(safeTarget, bundle.conversations.slice(-200));
+      }
+
+      if (Array.isArray(bundle.snapshots) && bundle.snapshots.length > 0) {
+        const snapDir = this.getSnapshotsDir(safeTarget);
+        await fs.mkdir(snapDir, { recursive: true });
+        const snapshotsToImport = bundle.snapshots.slice(0, 30);
+        for (const rawSnap of snapshotsToImport) {
+          if (
+            !isRecord(rawSnap) ||
+            typeof rawSnap.id !== 'string' ||
+            typeof rawSnap.createdAt !== 'string' ||
+            typeof rawSnap.personaMd !== 'string' ||
+            typeof rawSnap.memoriesMd !== 'string'
+          ) {
+            continue;
+          }
+          const safeSnapId = /^[a-zA-Z0-9_-]{1,80}$/.test(rawSnap.id)
+            ? rawSnap.id
+            : `snap_imp_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`;
+          const snapEmotion = isRecord(rawSnap.emotionState)
+            ? ({
+                ...defaultEmotionSnapshot(),
+                ...(rawSnap.emotionState as unknown as Partial<PersonaEmotionSnapshot>),
+                sulking: normalizeSulkingState(
+                  (rawSnap.emotionState as Record<string, unknown>).sulking
+                ),
+              } as PersonaEmotionSnapshot)
+            : saved.emotionState;
+          const normalizedSnap: PersonaSnapshot = {
+            id: safeSnapId,
+            createdAt: rawSnap.createdAt,
+            kind: rawSnap.kind === 'auto' || rawSnap.kind === 'manual' ? rawSnap.kind : inferSnapshotKind({
+              kind: undefined,
+              reason: typeof rawSnap.reason === 'string' ? rawSnap.reason : '',
+            }),
+            reason: typeof rawSnap.reason === 'string' && rawSnap.reason.trim() ? rawSnap.reason.trim() : '导入快照',
+            summary: typeof rawSnap.summary === 'string' ? rawSnap.summary : undefined,
+            personaMd: rawSnap.personaMd,
+            memoriesMd: rawSnap.memoriesMd,
+            aiProfileMd: typeof rawSnap.aiProfileMd === 'string' ? rawSnap.aiProfileMd : '',
+            profile: isRecord(rawSnap.profile)
+              ? (rawSnap.profile as unknown as PersonaRecord['profile'])
+              : saved.profile,
+            corrections: Array.isArray(rawSnap.corrections)
+              ? (rawSnap.corrections as CorrectionItem[]).slice(-50)
+              : [],
+            intimacy:
+              typeof rawSnap.intimacy === 'number' && Number.isFinite(rawSnap.intimacy)
+                ? Math.max(0, Math.min(100, Math.round(rawSnap.intimacy)))
+                : saved.intimacy,
+            emotionState: snapEmotion,
+            spec: isRecord(rawSnap.spec) ? (rawSnap.spec as unknown as PersonaSpec) : undefined,
+          };
+          await writeFileAtomic(
+            path.join(snapDir, `${safeSnapId}.json`),
+            JSON.stringify(normalizedSnap, null, 2),
+            'utf-8'
+          );
+        }
+      }
+
+      return saved;
+    } catch (err) {
+      if (!existedBefore) {
+        await fs.rm(this.getPersonaDir(safeTarget), { recursive: true, force: true }).catch(() => {});
+      }
+      throw err;
+    }
   }
 
   async getSettings(): Promise<RuntimeSettings> {
     await fs.mkdir(this.dataDir, { recursive: true });
     const filePath = path.join(this.dataDir, 'settings.json');
     const saved = await readJsonSafe<Partial<RuntimeSettings>>(filePath, {});
-    return {
+    const merged: RuntimeSettings = {
       ...DEFAULT_RUNTIME_SETTINGS,
       ...saved,
+    };
+    return {
+      ...merged,
+      llmApiKey: decryptSecret(merged.llmApiKey),
+      tavilyApiKey: decryptSecret(merged.tavilyApiKey),
+      serperApiKey: decryptSecret(merged.serperApiKey),
     };
   }
 
   async saveSettings(partial: Partial<RuntimeSettings>): Promise<RuntimeSettings> {
-    const current = await this.getSettings();
-    const updated: RuntimeSettings = {
-      ...current,
-      ...partial,
-    };
-    await fs.mkdir(this.dataDir, { recursive: true });
-    const targetPath = path.join(this.dataDir, 'settings.json');
-    await writeFileAtomic(targetPath, JSON.stringify(updated, null, 2), 'utf-8');
-    return updated;
+    return this.withLock('settings', async () => {
+      const current = await this.getSettings();
+      const updated: RuntimeSettings = {
+        ...current,
+        ...partial,
+      };
+      const toPersist: RuntimeSettings = {
+        ...updated,
+        llmApiKey: encryptSecret(updated.llmApiKey),
+        tavilyApiKey: encryptSecret(updated.tavilyApiKey),
+        serperApiKey: encryptSecret(updated.serperApiKey),
+      };
+      await fs.mkdir(this.dataDir, { recursive: true });
+      const targetPath = path.join(this.dataDir, 'settings.json');
+      await writeFileAtomic(targetPath, JSON.stringify(toPersist, null, 2), 'utf-8');
+      await fs.chmod(targetPath, 0o600).catch(() => {});
+      return updated;
+    });
   }
 
   /** 所有 Bot 主动消息的发送记录与上次在线时间（.data/proactive-outreach.json） */
@@ -895,18 +1358,20 @@ export class UnifiedStorageRepository {
 
   async saveDailyLife(slug: string, state: DailyLifeState): Promise<DailyLifeState> {
     const safeSlug = sanitizeSlug(slug);
-    const dir = this.getPersonaDir(safeSlug);
-    await fs.mkdir(dir, { recursive: true });
-    const normalized: DailyLifeState = {
-      ...state,
-      recentMoments: (state.recentMoments || []).slice(0, 3),
-    };
-    await writeFileAtomic(
-      path.join(dir, 'daily-life.json'),
-      JSON.stringify(normalized, null, 2),
-      'utf-8'
-    );
-    return normalized;
+    return this.withLock(`daily-life:${safeSlug}`, async () => {
+      const dir = this.getPersonaDir(safeSlug);
+      await fs.mkdir(dir, { recursive: true });
+      const normalized: DailyLifeState = {
+        ...state,
+        recentMoments: (state.recentMoments || []).slice(0, 3),
+      };
+      await writeFileAtomic(
+        path.join(dir, 'daily-life.json'),
+        JSON.stringify(normalized, null, 2),
+        'utf-8'
+      );
+      return normalized;
+    });
   }
 
   async getMoments(slug: string): Promise<MomentPost[]> {
