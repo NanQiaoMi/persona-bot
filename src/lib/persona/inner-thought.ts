@@ -127,13 +127,14 @@ export function buildInnerThoughtPrompt(input: InnerThoughtInput): string {
 export async function synthesizeInnerThought(
   llm: LlmConfig,
   input: InnerThoughtInput,
-  options: { timeoutMs?: number } = {}
+  options: { timeoutMs?: number; signal?: AbortSignal } = {}
 ): Promise<string> {
   if (!llm.canCall) return '';
   try {
     const raw = await chatCompletion(llm, [{ role: 'user', content: buildInnerThoughtPrompt(input) }], {
       temperature: 0.85,
       timeoutMs: options.timeoutMs ?? 12_000,
+      signal: options.signal,
     });
     return sanitizeInnerThought(raw, { minLength: 6 });
   } catch {

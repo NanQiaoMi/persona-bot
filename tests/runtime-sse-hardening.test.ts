@@ -7,6 +7,7 @@ import {
   touchInflight,
   tryBeginInflight,
 } from '@/lib/chat/inflight';
+import { TurnStoppedError } from '@/lib/chat/turn-stop';
 import { clearGatewaySearchCache, performDeepSearch } from '@/lib/grok/deep-search';
 import {
   executeGrokChatTurn,
@@ -129,7 +130,7 @@ describe('RUN-06: chat/stream input validation & error status codes', () => {
   });
 });
 
-describe('RUN-03: client abort cancels upstream fetch & SSE reading', () => {
+describe('RUN-03: 点「停止」会取消上游请求与读取', () => {
   it('stops reading upstream SSE chunks and cancels reader when AbortController aborts', async () => {
     await storageRepo.listPersonas();
     const realSettings = await storageRepo.getSettings();
@@ -158,7 +159,7 @@ describe('RUN-03: client abort cancels upstream fetch & SSE reading', () => {
                 `data: ${JSON.stringify({ choices: [{ delta: { content: '第一段' } }] })}\n\n`
               )
             );
-            // 收到第一段后立即模拟客户端断开
+            // 收到第一段后立即点「停止」
             controller.abort();
             return;
           }
@@ -180,7 +181,7 @@ describe('RUN-03: client abort cancels upstream fetch & SSE reading', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    await executeGrokChatTurn(
+    await expect(executeGrokChatTurn(
       {
         slug: 'chen-ye',
         messages: [{ role: 'user', content: '测试断连中止' }],
@@ -190,7 +191,7 @@ describe('RUN-03: client abort cancels upstream fetch & SSE reading', () => {
         signal: controller.signal,
       },
       () => {}
-    );
+    )).rejects.toBeInstanceOf(TurnStoppedError);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchAborted).toBe(true);

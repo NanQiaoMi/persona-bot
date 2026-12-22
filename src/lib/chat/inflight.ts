@@ -9,11 +9,14 @@ export interface InflightInfo {
   lastTouchedAt: string;
   ttlMs: number;
   token: string;
+  /** 点「停止」时用来中止这一轮 */
+  controller?: AbortController;
 }
 
 export interface TryBeginInflightOptions {
   ttlMs?: number;
   now?: number;
+  controller?: AbortController;
 }
 
 export type TryBeginInflightResult =
@@ -82,6 +85,7 @@ export function tryBeginInflight(
     lastTouchedAt: iso,
     ttlMs,
     token,
+    controller: options?.controller,
   };
   registry().set(key, info);
   return { acquired: true, token, info };
@@ -99,6 +103,22 @@ export function touchInflight(key: string, token: string, now = Date.now()): boo
 export function endInflight(key: string, token: string): void {
   const current = registry().get(key);
   if (current && current.token === token) registry().delete(key);
+}
+
+/**
+ * 停止这个频道正在生成的一轮，并等它收尾，好让你马上能再发。
+ * 个别环节来不及响应时，等 waitMs 后直接放开频道：被停止的一轮不会再写入任何内容。
+ */
+export async function stopInflight(key: string, waitMs = 1500): Promise<boolean> {
+  const info = getInflight(key);
+  if (!info?.controller) return false;
+  info.controller.abort();
+  const deadline = Date.now() + waitMs;
+  while (registry().get(key)?.token === info.token && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  endInflight(key, info.token);
+  return true;
 }
 
 /** 超过租约 TTL（默认 3 分钟）未续期的登记视为异常残留，不再报告为生成中 */

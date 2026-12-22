@@ -1,3 +1,4 @@
+import { throwIfStopped } from '@/lib/chat/turn-stop';
 import { evolveTurnEmotion } from '@/lib/emotion/turn';
 import {
   applyLlmAffectSignal,
@@ -98,7 +99,7 @@ export interface ChatTurnRequest {
   presenceAt?: string;
   /** 客户端已断开连接时返回 true，跳过无意义的假流式打字等待 */
   shouldSkipDelays?: () => boolean;
-  /** 客户端断连或外部取消信号：用于中止上游 fetch 与 SSE 读取，避免继续生成与计费 */
+  /** 你点了「停止」：中止上游请求，抛出 TurnStoppedError，且不再写入回复、情绪与记忆。切走或断线不走这里 */
   signal?: AbortSignal;
 }
 
@@ -1233,7 +1234,9 @@ export async function executeGrokChatTurn(
       query: lastUserText.slice(0, 60),
       results: [],
     });
+    throwIfStopped(req.signal);
     searchResp = await performDeepSearch(lastUserText, settings, { signal: req.signal });
+    throwIfStopped(req.signal);
     // 搜到结果就立刻开始整理总结卡片，和角色回复并行，不额外拖慢回复
     if (searchResp.results.length > 0) {
       const resp = searchResp;
@@ -1349,8 +1352,9 @@ export async function executeGrokChatTurn(
             .map((m) => ({ role: m.role, content: m.content })),
           userMessage: lastUserText,
           triggerReason: cognitiveGate.reason,
-        })
+        }, { signal: req.signal })
       : null;
+  throwIfStopped(req.signal);
 
   const assembler = new PromptAssembler();
   const baseSystemPrompt = assembler.assembleFromRecord(persona, {
@@ -1463,16 +1467,16 @@ export async function executeGrokChatTurn(
     }
 
     if (!succeeded) {
+      // 主动停止不是上游故障：不拿离线模板顶替
+      throwIfStopped(req.signal);
       degradedReason = classifyUpstreamError(lastUpstreamError, req.signal);
       isDemoMode = true;
-      if (degradedReason !== 'aborted') {
-        console.warn('[stream-orchestrator] upstream degraded:', degradedReason);
-        onEvent?.({
-          type: 'degraded',
-          reason: degradedReason,
-          message: degradedNoticeForReason(degradedReason),
-        });
-      }
+      console.warn('[stream-orchestrator] upstream degraded:', degradedReason);
+      onEvent?.({
+        type: 'degraded',
+        reason: degradedReason,
+        message: degradedNoticeForReason(degradedReason),
+      });
       rawModelOutput = synthesizePersonaAwareFallback(
         persona,
         lastUserText,
@@ -1528,7 +1532,7 @@ export async function executeGrokChatTurn(
       traitsDirective: traitsDirective || undefined,
       sulkingDirective: sulkingDirective || undefined,
       intimacy: newIntimacy,
-    });
+    }, { signal: req.signal });
   }
 
   const textless = parsed.bursts.length === 0;
@@ -1666,6 +1670,7 @@ export async function executeGrokChatTurn(
   }
 
   const modelLabel = isDemoMode ? '离线演示' : model;
+  throwIfStopped(req.signal);
 
   if (!onEvent) {
     const combinedMessage: ConversationMessage = {
@@ -1847,6 +1852,7 @@ export async function executeGrokChatTurn(
       await sleepForSimulatedStream(tickMs, req.shouldSkipDelays);
     }
 
+    throwIfStopped(req.signal);
     onEvent({
       type: 'message_part',
       message: assistantMessages[i],
@@ -1863,6 +1869,7 @@ export async function executeGrokChatTurn(
   const finalAssistantMessage =
     assistantMessages[assistantMessages.length - 1];
 
+  throwIfStopped(req.signal);
   if (!req.skipPersistence) {
     await storageRepo.updateEmotionAndIntimacy(
       persona.slug,
@@ -1877,7 +1884,7 @@ export async function executeGrokChatTurn(
       reply: parsed.cleanReply,
       recalledMemories,
     }).catch(() => {});
-    if (ownsChannel && !req.signal?.aborted) {
+    if (ownsChannel) {
       void refreshConversationMemory({
         slug: channelPersona.slug,
         personaName: persona.name,

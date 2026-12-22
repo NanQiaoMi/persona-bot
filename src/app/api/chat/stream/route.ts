@@ -266,9 +266,13 @@ export async function POST(request: Request) {
     }
 
     const key = inflightKey({ slug: slug || undefined, groupId: isGroupTurn ? groupId : undefined });
+    // 只有点「停止」（/api/chat/stop）才会触发
+    const stopController = new AbortController();
     let token = '';
     if (key) {
-      const lease = tryBeginInflight(key, isGroupTurn ? '群里有人' : '');
+      const lease = tryBeginInflight(key, isGroupTurn ? '群里有人' : '', {
+        controller: stopController,
+      });
       if (!lease.acquired) {
         return jsonErrorResponse(
           409,
@@ -281,13 +285,11 @@ export async function POST(request: Request) {
     }
 
     const encoder = new TextEncoder();
-    const streamAbortController = new AbortController();
-    // 你中途切走时连接会断开：之后的推送直接丢弃，同时通知上游中止生成以节省计费
+    // 你中途切走、刷新或关页面时连接会断开：之后的推送直接丢弃并跳过打字等待，但生成与存档照常进行到底
     let clientGone = false;
 
     const onRequestAbort = () => {
       clientGone = true;
-      streamAbortController.abort();
     };
     if (request.signal) {
       if (request.signal.aborted) {
@@ -346,7 +348,6 @@ export async function POST(request: Request) {
             controller.enqueue(encoder.encode(payload));
           } catch {
             clientGone = true;
-            streamAbortController.abort();
           }
         };
 
@@ -361,8 +362,8 @@ export async function POST(request: Request) {
             requestPhoto,
             requestSticker,
             modelId,
-            shouldSkipDelays: () => clientGone || streamAbortController.signal.aborted,
-            signal: streamAbortController.signal,
+            shouldSkipDelays: () => clientGone || stopController.signal.aborted,
+            signal: stopController.signal,
           };
 
           if (isGroupTurn) {
@@ -380,7 +381,8 @@ export async function POST(request: Request) {
                 mode,
                 modelId,
                 kickoff,
-                shouldSkipDelays: () => clientGone || streamAbortController.signal.aborted,
+                shouldSkipDelays: () => clientGone || stopController.signal.aborted,
+                signal: stopController.signal,
               },
               sendEvent
             );
@@ -390,6 +392,8 @@ export async function POST(request: Request) {
             await executeGrokChatTurn(payload, sendEvent);
           }
         } catch (err) {
+          // 你点了「停止」：不是故障，已经发出的分段保留，直接收尾
+          if (stopController.signal.aborted) return;
           const safeErr = classifyStreamError(err);
           console.error('[chat/stream] turn execution error:', safeErr.code);
           if (!clientGone) {
@@ -422,7 +426,6 @@ export async function POST(request: Request) {
       },
       cancel() {
         clientGone = true;
-        streamAbortController.abort();
       },
     });
 

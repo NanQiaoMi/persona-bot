@@ -23,6 +23,10 @@ import { hasPendingMedia } from "@/lib/media/media-state";
 import { MEDIA_POLL_MIN_MS, nextMediaPollDelay } from "@/lib/media/media-fingerprint";
 import {
   buildStreamRequestBody,
+  fetchChannelMessages,
+  historyAfterWaiting,
+  postChatStream,
+  requestStopTurn,
   channelKey,
   mergeServerWithLocalPending,
   pruneSavedPendingMessages,
@@ -255,11 +259,16 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
 
     // 切走对话或后台发送：不绑定当前页 AbortController，收到响应头再 cancel body 让服务端跳延迟并立刻存档生图
     const key = channelKey({ slug: snapshot.slug, groupId: snapshot.groupId });
-    const req = fetch("/api/chat/stream", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(buildStreamRequestBody(snapshot)),
-    })
+    const req = postChatStream(async (attempt) =>
+      buildStreamRequestBody(
+        attempt === 0
+          ? snapshot
+          : {
+              ...snapshot,
+              messages: historyAfterWaiting(snapshot.messages, await fetchChannelMessages(snapshot)),
+            }
+      )
+    )
       .then((res) => {
         void res.body?.cancel().catch(() => {});
       })
@@ -1341,8 +1350,17 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
   };
 
   const handleStopStreaming = () => {
+    const target = { slug: activeSlugRef.current, groupId: activeGroupIdRef.current };
+    const sessionId = streamSessionIdRef.current;
     streamAbortRef.current?.abort();
     streamAbortRef.current = null;
+    void (async () => {
+      // 请求刚发出、服务端还没登记这一轮时会停不到，隔一下再试；期间你又发了新消息就不再试
+      for (let i = 0; i < 4 && streamSessionIdRef.current === sessionId; i += 1) {
+        if (await requestStopTurn(target)) return;
+        await new Promise((r) => setTimeout(r, 300));
+      }
+    })();
   };
 
   const handleRefineReferencePortrait = useCallback(
@@ -1449,28 +1467,35 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
     try {
       const controller = new AbortController();
       streamAbortRef.current = controller;
-      const res = await fetch("/api/chat/stream", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          slug: requestSlug,
-          groupId: requestGroupId || undefined,
-          kickoff: options?.kickoff,
-          mentionedSlug: requestGroupId ? undefined : options?.mentionedSlug,
-          messages: historyToSend.map((m) => ({
-            role: m.role,
-            content: m.content,
-            imageUrl: m.imageUrl,
-            timestamp: m.timestamp,
-          })),
-          mode: modeToUse,
-          thinkMode,
-          deepSearch: useDeepSearch,
-          requestPhoto: options?.requestPhoto,
-          requestSticker: options?.requestSticker,
-        }),
-      });
+      const res = await postChatStream(
+        async (attempt) => {
+          let history = historyToSend;
+          if (attempt > 0) {
+            // 上一轮还在后台写：边等边把它写好的部分显示出来，并带进这次的上下文
+            const latest = await fetchChannelMessages({ slug: requestSlug, groupId: requestGroupId });
+            if (latest && isCurrentSession()) applyServerMessages(reqKey, latest, false);
+            history = historyAfterWaiting(historyToSend, latest);
+          }
+          return {
+            slug: requestSlug,
+            groupId: requestGroupId || undefined,
+            kickoff: options?.kickoff,
+            mentionedSlug: requestGroupId ? undefined : options?.mentionedSlug,
+            messages: history.map((m) => ({
+              role: m.role,
+              content: m.content,
+              imageUrl: m.imageUrl,
+              timestamp: m.timestamp,
+            })),
+            mode: modeToUse,
+            thinkMode,
+            deepSearch: useDeepSearch,
+            requestPhoto: options?.requestPhoto,
+            requestSticker: options?.requestSticker,
+          };
+        },
+        { signal: controller.signal }
+      );
 
       if (!res.ok || !res.body) {
         const errBody = (await res.json().catch(() => null)) as {
@@ -2000,6 +2025,8 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
     streamAbortRef.current?.abort();
     streamAbortRef.current = null;
     clearScheduledFollowup();
+    // 先停掉还在写的一轮，免得清空后又冒出一条回复
+    await requestStopTurn({ slug: activeSlugRef.current, groupId: activeGroupIdRef.current });
     const key = channelKey({ slug: activeSlugRef.current, groupId: activeGroupIdRef.current });
     delete pendingLocalMsgsByChannelRef.current[key];
     if (
