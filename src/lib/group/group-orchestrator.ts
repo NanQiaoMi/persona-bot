@@ -26,6 +26,7 @@ import { synthesizeGroupFallbackReply } from '@/lib/group/fallback';
 import {
   computeRealisticTypingDelayMs,
   executeGrokChatTurn,
+  type ChatTurnRequest,
   mediaOnlyBursts,
   StreamEvent,
 } from '@/lib/grok/stream-orchestrator';
@@ -351,6 +352,7 @@ export async function executeGroupTurn(
     speakers.map((p) => ({ persona: p, isReaction: false, chainDepth: 0 }));
   const maxTurns = speakers.length + GROUP_MAX_BOT_CHAIN;
   let turnsDone = 0;
+  let degradedNotified = false;
 
   const stopped = () => Boolean(req.signal?.aborted);
   while (queue.length > 0 && turnsDone < maxTurns && !stopped()) {
@@ -374,6 +376,12 @@ export async function executeGroupTurn(
       thisRoundIds: newMessages.map((m) => m.id),
       onMedia: (cards) => {
         memberMedia = cards;
+      },
+      // 每个成员都会各自失败一次，同一轮只提示一次
+      onDegraded: (info) => {
+        if (degradedNotified || info.reason === 'aborted') return;
+        degradedNotified = true;
+        onEvent?.({ type: 'degraded', ...info });
       },
     });
     if (stopped()) break;
@@ -513,6 +521,7 @@ export async function generateMemberReply(params: {
   offlineOverride?: () => string[];
   /** 拿到这位成员这次想发的照片 / 表情包卡片 */
   onMedia?: (cards: MediaCard[]) => void;
+  onDegraded?: ChatTurnRequest['onDegraded'];
 }): Promise<string[]> {
   const { group, persona, members, history, canCallUpstream, req } = params;
   const peers = collectGroupPeerBubbles(history, persona.slug, params.thisRoundIds);
@@ -572,6 +581,7 @@ export async function generateMemberReply(params: {
       skipPersistence: true,
       signal: req.signal,
       presenceAt: params.presenceAt,
+      onDegraded: params.onDegraded,
       extraSystemPrompt: [
         directive,
         buildGroupAntiEchoDirective({ peers }),

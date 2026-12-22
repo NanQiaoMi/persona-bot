@@ -62,6 +62,12 @@ import {
   analyzeUserChatStyle,
   polishYoungAdultBursts,
 } from '@/lib/persona/style-loop';
+import {
+  UpstreamLlmError,
+  classifyUpstreamError,
+  degradedNoticeForReason,
+  type DegradedReason,
+} from '@/lib/llm/upstream-error';
 import { buildLlmHeaders, resolveLlmConfig, type ChatMessageContentPart } from '@/lib/llm/client';
 import { PromptAssembler } from '@/lib/prompt-assembler';
 import { storageRepo } from '@/lib/storage/repository';
@@ -102,15 +108,9 @@ export interface ChatTurnRequest {
   shouldSkipDelays?: () => boolean;
   /** 你点了「停止」：中止上游请求，抛出 TurnStoppedError，且不再写入回复、情绪与记忆。切走或断线不走这里 */
   signal?: AbortSignal;
+  /** 模型没能回复、改用离线话术时通知原因（群聊逐个成员生成，没有事件流，用它上报） */
+  onDegraded?: (info: { reason: DegradedReason; message: string }) => void;
 }
-
-export type DegradedReason =
-  | 'no_key'
-  | 'auth_failed'
-  | 'rate_limited'
-  | 'timeout'
-  | 'aborted'
-  | 'upstream_error';
 
 export type StreamEvent =
   | {
@@ -886,16 +886,6 @@ export async function buildUpstreamMessages(
   });
 }
 
-class UpstreamLlmError extends Error {
-  readonly status?: number;
-
-  constructor(message: string, status?: number) {
-    super(message);
-    this.name = 'UpstreamLlmError';
-    this.status = status;
-  }
-}
-
 function createAbortError(): Error {
   const err = new Error('Upstream request aborted');
   err.name = 'AbortError';
@@ -910,44 +900,6 @@ function isRetryableUpstreamError(err: unknown): boolean {
     return RETRYABLE_UPSTREAM_STATUSES.has(err.status);
   }
   return false;
-}
-
-export function classifyUpstreamError(err: unknown, signal?: AbortSignal): DegradedReason {
-  if (signal?.aborted) return 'aborted';
-  if (err instanceof UpstreamLlmError && typeof err.status === 'number') {
-    if (err.status === 401 || err.status === 403) return 'auth_failed';
-    if (err.status === 429) return 'rate_limited';
-    if (err.status === 408 || err.status === 504) return 'timeout';
-    return 'upstream_error';
-  }
-  if (err instanceof Error) {
-    if (err.name === 'TimeoutError' || /timeout|timed out/i.test(err.message)) {
-      return 'timeout';
-    }
-    if (err.name === 'AbortError') {
-      return 'aborted';
-    }
-    if (/\b(401|403)\b/.test(err.message)) return 'auth_failed';
-    if (/\b429\b/.test(err.message)) return 'rate_limited';
-  }
-  return 'upstream_error';
-}
-
-function degradedNoticeForReason(reason: DegradedReason): string {
-  switch (reason) {
-    case 'no_key':
-      return '当前未配置模型 API Key，正在使用离线演示模式回复';
-    case 'auth_failed':
-      return '模型接口鉴权失败（API Key 无效或已过期），已临时切换为离线演示回复';
-    case 'rate_limited':
-      return '模型接口触发限流，已临时切换为离线演示回复，请稍后重试';
-    case 'timeout':
-      return '模型响应超时，已临时切换为离线演示回复，请稍后重试';
-    case 'aborted':
-      return '连接已中断，已停止上游模型生成';
-    default:
-      return '模型服务暂时不可用，已临时切换为离线演示回复';
-  }
 }
 
 async function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
@@ -1007,7 +959,8 @@ async function fetchBufferedUpstreamLLM(
   });
 
   if (!res.ok || !res.body) {
-    throw new UpstreamLlmError(`LLM stream status ${res.status}`, res.status);
+    const body = await res.text().catch(() => '');
+    throw new UpstreamLlmError(`LLM stream status ${res.status}`, res.status, body.slice(0, 2000));
   }
 
   const contentType = (res.headers.get('content-type') || '').toLowerCase();
@@ -1492,11 +1445,12 @@ export async function executeGrokChatTurn(
       degradedReason = classifyUpstreamError(lastUpstreamError, req.signal);
       isDemoMode = true;
       console.warn('[stream-orchestrator] upstream degraded:', degradedReason);
-      onEvent?.({
-        type: 'degraded',
+      const degraded = {
         reason: degradedReason,
-        message: degradedNoticeForReason(degradedReason),
-      });
+        message: degradedNoticeForReason(degradedReason, llm),
+      };
+      req.onDegraded?.(degraded);
+      onEvent?.({ type: 'degraded', ...degraded });
       rawModelOutput = synthesizePersonaAwareFallback(
         persona,
         lastUserText,

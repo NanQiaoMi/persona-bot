@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import FeedbackHost from "@/components/ui/FeedbackHost";
 import { BOOT_SCRIPT } from "@/lib/motion/splash";
 
 const geistSans = Geist({
@@ -37,6 +38,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-full flex flex-col bg-[var(--surface-canvas)] text-[var(--text-primary)] font-sans selection:bg-[var(--accent-teal)]/20 selection:text-[var(--text-primary)]">
         {children}
+        <FeedbackHost />
       </body>
     </html>
   );
