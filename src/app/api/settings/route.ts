@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { maskSecret } from '@/lib/auth/crypto';
-import { withOptionalAuth } from '@/lib/auth/middleware';
 import {
   BodyTooLargeError,
   InvalidJsonBodyError,
@@ -64,7 +63,7 @@ function sanitizeSettingsResponse(settings: RuntimeSettings) {
   };
 }
 
-export const GET = withOptionalAuth(async () => {
+export async function GET() {
   try {
     const settings = await storageRepo.getSettings();
     return NextResponse.json({
@@ -75,9 +74,9 @@ export const GET = withOptionalAuth(async () => {
     console.error('Get settings error:', error);
     return NextResponse.json({ error: 'Failed to load settings' }, { status: 500 });
   }
-});
+}
 
-export const PUT = withOptionalAuth(async (request) => {
+export async function PUT(request: Request) {
   try {
     const raw = await readJsonWithLimit<unknown>(request, MAX_SETTINGS_BODY_BYTES);
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -214,4 +213,4 @@ export const PUT = withOptionalAuth(async (request) => {
     console.error('Save settings error:', error);
     return NextResponse.json({ error: 'Failed to save settings' }, { status: 500 });
   }
-});
+}

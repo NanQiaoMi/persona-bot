@@ -64,6 +64,16 @@ npm run dev
 
 打开 [http://localhost:3000](http://localhost:3000) 即可使用。若本机未启动模型网关也未填写 API Key，对话与蒸馏均会自动走离线规则兜底；你可以在工作台左下角「设置」中可视化切换本地网关或云端模型。
 
+### 用手机 / 平板访问
+
+默认只有本机能打开。要让同一 Wi-Fi 下的设备访问：
+
+```bash
+npm run dev:lan
+```
+
+终端会显示手机要打开的地址和访问口令，每台设备输一次记住 90 天。日常使用建议先 `npm run build` 再 `npm run start:lan`，手机上更快。局域网走的是 http，请只在自己信任的 Wi-Fi 下使用；手机浏览器在 http 下不开放麦克风，语音输入用不了。
+
 ### 环境变量（全部可选）
 
 也可通过 `.env.local` 注入配置（无 `.env.local` 时照常运行）：
@@ -74,6 +84,7 @@ npm run dev
 | `LLM_API_KEY` | 模型 API 密钥（本地网关可留空） | 空（离线兜底） |
 | `LLM_MODEL` | 默认对话模型 | `gpt-5.6` |
 | `PERSONABOT_DATA_ROOT` | 自定义本地数据根目录（覆盖 `exes/` 与 `.data/` 位置） | 项目根目录 |
+| `PERSONABOT_ACCESS_CODE` | 访问口令（至少 6 位）；设置后所有设备都要先输入 | 空（仅本机可访问） |
 | `MONGODB_URI` | 可选 MongoDB 连接串（仅账号登录体系等数据库路由使用；角色/对话统一仓储当前以本地文件 `exes/` + `.data/` 为主） | 空（纯本地存储） |
 | `TAVILY_API_KEY` / `SERPER_API_KEY` | 可选高精度联网搜索 Key | 免 Key 公开检索 |
 | `JWT_SECRET` / `ENCRYPTION_KEY` | 启用账号登录体系时的签名与加密密钥 | — |

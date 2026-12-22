@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import { withOptionalAuth } from '@/lib/auth/middleware';
 import { LOCAL_GATEWAY_BASE_URL } from '@/lib/grok/models';
 import {
   BodyTooLargeError,
@@ -36,7 +35,7 @@ function classifyGatewayModels(models: string[]): {
   return { chatModels, imageModels };
 }
 
-export const POST = withOptionalAuth(async (request) => {
+export async function POST(request: Request) {
   try {
     const body = (await readJsonWithLimit<Record<string, unknown>>(
       request,
@@ -191,4 +190,4 @@ export const POST = withOptionalAuth(async (request) => {
     const message = error instanceof Error ? error.message : 'Invalid request';
     return NextResponse.json({ success: false, error: message }, { status: 400 });
   }
-});
+}
