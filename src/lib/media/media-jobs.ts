@@ -74,10 +74,9 @@ export function nextRetryAt(attempts: number, now: Date): string | undefined {
 }
 
 async function readMessage(t: MediaJobTarget): Promise<ConversationMessage | undefined> {
-  const list = t.groupId
-    ? await storageRepo.getGroupConversation(t.groupId, 0)
-    : await storageRepo.getConversation(t.slug, 0);
-  return list.find((m) => m.id === t.messageId);
+  return t.groupId
+    ? storageRepo.findGroupMessage(t.groupId, t.messageId)
+    : storageRepo.findConversationMessage(t.slug, t.messageId);
 }
 
 async function writeCard(t: MediaJobTarget, patch: (card: MediaCard) => MediaCard): Promise<void> {
