@@ -6,7 +6,7 @@ let clock = 0;
 let live = true;
 /** 每句话一个新时间；重试时用同一个 */
 const nextTs = () => new Date(Date.UTC(2026, 11, 20, 10, clock++)).toISOString();
-const say = (content: string, timestamp?: string, signal?: AbortSignal) =>
+const say = (content: string, timestamp?: string, signal?: AbortSignal, onEvent?: Parameters<typeof executeMasterBotTurn>[1]) =>
   executeMasterBotTurn({
     slug: 'master-bot',
     messages: [{ role: 'user', content, timestamp }],
@@ -14,7 +14,7 @@ const say = (content: string, timestamp?: string, signal?: AbortSignal) =>
     deepSearch: false,
     regenerate: true,
     signal,
-  });
+  }, onEvent);
 const saved = () => storageRepo.getConversation('master-bot', 0);
 const roles = async () => (await saved()).map((m) => m.role);
 
@@ -67,11 +67,13 @@ describe('主控 Bot 重试', { timeout: 30_000 }, () => {
     expect(await roles()).toEqual(['user', 'assistant', 'user', 'assistant']);
   });
 
-  it('重试时助手都没连上模型：保留原来的汇总', async () => {
+  it('重试时助手都没连上模型：保留原来的汇总，并说明原因', async () => {
     const ts = nextTs();
     const first = await say('晚上吃什么', ts);
     live = false;
-    await say('晚上吃什么', ts);
+    const events: Array<{ type: string }> = [];
+    await say('晚上吃什么', ts, undefined, (e) => events.push(e));
+    expect(events.filter((e) => e.type === 'degraded')).toHaveLength(1);
     expect((await saved()).map((m) => m.id).slice(1)).toEqual([first.id]);
   });
 

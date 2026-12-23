@@ -4,11 +4,15 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { messagePreviewText } from "@/lib/chat/preview";
 import { searchTerms, speakerName, type HistoryHit, type HistoryPage } from "@/lib/chat/history-query";
 import { thumbUrl } from "@/lib/media/thumb-url";
+import type { ClearedHistory } from "@/lib/storage/history-archive";
 import type { ConversationMessage } from "@/lib/storage/types";
+import QuoteLine from "./QuoteLine";
 
 interface HistoryPanelProps {
   target: { slug: string } | { groupId: string };
   title: string;
+  /** 恢复一份清空过的聊天，成功返回 true */
+  onRestore: (clearedId: string) => Promise<boolean>;
   onClose: () => void;
 }
 
@@ -51,7 +55,7 @@ function Highlight({ text, terms }: { text: string; terms: string[] }) {
 }
 
 /** 聊天记录：在完整记录里按关键词 / 日期查找，看前后文，导出 */
-export default function HistoryPanel({ target, title, onClose }: HistoryPanelProps) {
+export default function HistoryPanel({ target, title, onRestore, onClose }: HistoryPanelProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const focusRowRef = useRef<HTMLDivElement>(null);
@@ -61,6 +65,8 @@ export default function HistoryPanel({ target, title, onClose }: HistoryPanelPro
   const [context, setContext] = useState<Context | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [cleared, setCleared] = useState<ClearedHistory[]>([]);
+  const [restoring, setRestoring] = useState(false);
 
   const targetParams = new URLSearchParams(target as Record<string, string>).toString();
   const terms = searchTerms(query);
@@ -77,6 +83,25 @@ export default function HistoryPanel({ target, title, onClose }: HistoryPanelPro
       if (previous instanceof HTMLElement) previous.focus();
     };
   }, []);
+
+  useEffect(() => {
+    let ignore = false;
+    fetch(`/api/history/cleared?${targetParams}`, { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!ignore && data?.success) setCleared(data.items);
+      })
+      .catch(() => {});
+    return () => {
+      ignore = true;
+    };
+  }, [targetParams]);
+
+  const restore = async (id: string) => {
+    setRestoring(true);
+    if (await onRestore(id)) onClose();
+    else setRestoring(false);
+  };
 
   // 停止输入 250ms 后再搜；条件变了就丢掉上一次的结果
   useEffect(() => {
@@ -174,6 +199,7 @@ export default function HistoryPanel({ target, title, onClose }: HistoryPanelPro
           <span className="font-semibold text-[var(--text-secondary)]">{speakerName(m, title)}</span>
           <span className="tabular-nums">{formatAt(m.timestamp)}</span>
         </div>
+        {m.quote && <QuoteLine quote={m.quote} className="mt-1 border-[var(--border-strong)] text-[var(--text-muted)]" />}
         <p className="mt-0.5 text-[13.5px] leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap break-words">
           <Highlight text={messagePreviewText(m) || (m.imageUrl ? "[图片]" : "")} terms={terms} />
         </p>
@@ -265,9 +291,28 @@ export default function HistoryPanel({ target, title, onClose }: HistoryPanelPro
               )}
             </>
           ) : !hasCondition ? (
-            <p className="px-3 py-10 text-center text-[13px] text-[var(--text-muted)]">
-              输入关键词，或选一天查看。多个词用空格隔开
-            </p>
+            <>
+              {cleared.length > 0 && (
+                <section aria-label="清空过的聊天" className="mx-1 rounded-[14px] border border-[var(--border-hairline)] px-3 py-1">
+                  {cleared.map((item) => (
+                    <div key={item.id} className="flex items-center gap-3 py-2 text-[12.5px]">
+                      <span className="min-w-0 flex-1 text-[var(--text-secondary)]">
+                        {formatAt(new Date(Number(item.id)).toISOString())} 清空的 {item.count} 条
+                        <span className="block text-[11px] text-[var(--text-muted)]">
+                          {formatAt(new Date(item.deleteAt).toISOString())} 自动删除
+                        </span>
+                      </span>
+                      <button type="button" className={PILL} disabled={restoring} onClick={() => void restore(item.id)}>
+                        恢复
+                      </button>
+                    </div>
+                  ))}
+                </section>
+              )}
+              <p className="px-3 py-10 text-center text-[13px] text-[var(--text-muted)]">
+                输入关键词，或选一天查看。多个词用空格隔开
+              </p>
+            </>
           ) : result && result.total === 0 ? (
             <p className="px-3 py-10 text-center text-[13px] text-[var(--text-muted)]">没有找到相关的聊天</p>
           ) : (

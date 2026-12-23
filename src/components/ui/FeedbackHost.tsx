@@ -3,6 +3,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import {
   EMPTY_FEEDBACK,
+  dismissToast,
   getFeedbackState,
   settleConfirm,
   subscribeFeedback,
@@ -36,6 +37,18 @@ export default function FeedbackHost() {
               }`}
             />
             {toast.text}
+            {toast.action && (
+              <button
+                type="button"
+                onClick={() => {
+                  toast.action?.onClick();
+                  dismissToast();
+                }}
+                className="pointer-events-auto -my-1 -mr-2 h-8 pointer-coarse:h-10 shrink-0 rounded-full px-3 font-semibold text-[var(--accent-teal)] hover:bg-[var(--bg-hover)] transition-interactive focus-ring cursor-pointer"
+              >
+                {toast.action.label}
+              </button>
+            )}
           </div>
         )}
       </div>

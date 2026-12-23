@@ -69,11 +69,13 @@ import {
   type DegradedReason,
 } from '@/lib/llm/upstream-error';
 import { buildLlmHeaders, resolveLlmConfig, type ChatMessageContentPart } from '@/lib/llm/client';
+import { withQuoteContext } from '@/lib/chat/quote';
 import { PromptAssembler } from '@/lib/prompt-assembler';
 import { storageRepo } from '@/lib/storage/repository';
 import {
   ConversationMessage,
   MediaCard,
+  MessageQuote,
   PageArtifactCardData,
   PendingFollowup,
   PersonaEmotionSnapshot,
@@ -89,6 +91,8 @@ export interface ChatTurnRequest {
     content: string;
     imageUrl?: string;
     timestamp?: string;
+    /** 你引用了哪一句 */
+    quote?: MessageQuote;
   }>;
   mode?: PersonaMode;
   thinkMode?: boolean;
@@ -879,12 +883,12 @@ export async function buildUpstreamMessages(
       return {
         role: m.role,
         content: [
-          { type: 'text', text: m.content || '（发了一张图片）' },
+          { type: 'text', text: withQuoteContext(m) || '（发了一张图片）' },
           { type: 'image_url', image_url: { url: dataUrl } },
         ],
       };
     }
-    return { role: m.role, content: m.content };
+    return { role: m.role, content: withQuoteContext(m) };
   });
 }
 
@@ -1194,6 +1198,7 @@ export async function executeGrokChatTurn(
       content: m.content || '[图片]',
       timestamp: m.timestamp || new Date(baseTs).toISOString(),
       imageUrl: m.imageUrl,
+      quote: m.quote,
       mode: activeMode,
     }));
     if (fresh.length > 0) {
@@ -1352,7 +1357,7 @@ export async function executeGrokChatTurn(
           recentMessages: req.messages
             .filter((m) => typeof m.content === 'string')
             .slice(-6)
-            .map((m) => ({ role: m.role, content: m.content })),
+            .map((m) => ({ role: m.role, content: withQuoteContext(m) })),
           userMessage: lastUserText,
           triggerReason: cognitiveGate.reason,
         }, { signal: req.signal })
@@ -1529,7 +1534,7 @@ export async function executeGrokChatTurn(
       recent: req.messages
         .filter((m) => typeof m.content === 'string')
         .slice(-6)
-        .map((m) => ({ role: m.role, content: m.content })),
+        .map((m) => ({ role: m.role, content: withQuoteContext(m) })),
       reply: parsed.cleanReply,
       mood: parsed.mood || undefined,
       mindSummary: `${personaMind.cognitiveStyle} / ${personaMind.defenseStyle} / 保留度 ${personaMind.subtextLevel}`,

@@ -2,7 +2,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { findReferencedMedia } from '@/lib/media/media-cleanup';
-import { appendToArchive, readArchive } from '@/lib/storage/history-archive';
+import { appendToArchive, CLEARED_RETENTION_MS, readArchive } from '@/lib/storage/history-archive';
 import { resolveDataRoot, storageRepo } from '@/lib/storage/repository';
 import type { ConversationMessage } from '@/lib/storage/types';
 
@@ -97,11 +97,60 @@ describe('完整聊天记录', { timeout: 30_000 }, () => {
     expect(await findReferencedMedia([name, 'photo_2_unused.png'])).toEqual(new Set([name]));
   });
 
-  it('清空聊天：归档一起删掉', async () => {
-    await storageRepo.saveConversation(SLUG, range(0, 210));
-    await storageRepo.saveConversation(SLUG, []);
+  it('清空后移进回收区；恢复时一条不少，摘要也回来，清空后新聊的接在后面', async () => {
+    await storageRepo.saveConversation(SLUG, range(0, 450));
+    const topic = { id: 't', topic: '面试', createdAt: '2026-01-01T00:00:00.000Z' };
+    await storageRepo.updateMemoryState(SLUG, (s) => ({ ...s, pendingTopics: [topic as never] }));
+    const id = await storageRepo.clearConversation(SLUG);
     expect(await fullIds()).toEqual([]);
+    expect((await storageRepo.getMemoryState(SLUG)).pendingTopics).toEqual([]);
+    expect((await storageRepo.listClearedConversations(SLUG))[0]).toMatchObject({ id, count: 450 });
+
+    // 新聊的也多到开始归档
+    await storageRepo.saveConversation(SLUG, range(1000, 1210));
+    expect(await storageRepo.restoreConversation(SLUG, id!)).toBe(true);
+    expect(await fullIds()).toEqual(idsOf([...range(0, 450), ...range(1000, 1210)]));
+    expect(await storageRepo.getConversation(SLUG, 0)).toHaveLength(200);
+    expect((await storageRepo.getMemoryState(SLUG)).pendingTopics).toEqual([topic]);
+    expect((await storageRepo.listClearedConversations(SLUG)).some((c) => c.id === id)).toBe(false);
+    expect(await storageRepo.restoreConversation(SLUG, id!)).toBe(false);
+    expect(await storageRepo.restoreConversation(SLUG, '../../x')).toBe(false);
+    await storageRepo.appendMessages(SLUG, [msg(1210)]);
+    expect((await fullIds()).at(-1)).toBe('m1210');
+  });
+
+  it('连着清空两次：各自一份，可以都恢复；空聊天清空不留记录', async () => {
+    expect(await storageRepo.clearConversation(SLUG)).toBeNull();
+    await storageRepo.saveConversation(SLUG, range(0, 3));
+    const a = await storageRepo.clearConversation(SLUG);
+    await storageRepo.saveConversation(SLUG, range(10, 13));
+    const b = await storageRepo.clearConversation(SLUG);
+    expect(a).not.toBe(b);
+    expect(await storageRepo.restoreConversation(SLUG, b!)).toBe(true);
+    expect(await storageRepo.restoreConversation(SLUG, a!)).toBe(true);
+    expect((await fullIds()).sort()).toEqual(idsOf([...range(0, 3), ...range(10, 13)]).sort());
+  });
+
+  it('清空的聊天里用到的图片仍算在用；满 7 天自动彻底删除', async () => {
+    const name = 'photo_1_cleared.png';
+    await storageRepo.saveConversation(SLUG, [msg(0, { imageUrl: `/api/media/${name}` })]);
+    const id = await storageRepo.clearConversation(SLUG);
+    expect(await findReferencedMedia([name])).toEqual(new Set([name]));
+    await storageRepo.purgeExpiredClearedHistory(Number(id) + CLEARED_RETENTION_MS - 1);
+    expect(await fs.readdir(dir())).toContain(`history-cleared-${id}`);
+    expect(await storageRepo.purgeExpiredClearedHistory(Number(id) + CLEARED_RETENTION_MS)).toBeGreaterThan(0);
     expect((await fs.readdir(dir())).filter((n) => n.startsWith('history'))).toEqual([]);
+    expect(await findReferencedMedia([name])).toEqual(new Set());
+  });
+
+  it('群聊清空后同样能恢复', async () => {
+    const group = await storageRepo.createGroup({ name: '回收群', memberSlugs: [SLUG, 'lu-xi'] });
+    await storageRepo.saveGroupConversation(group.id, range(0, 320));
+    const id = await storageRepo.clearGroupConversation(group.id);
+    expect(await storageRepo.getGroupConversation(group.id, 0)).toEqual([]);
+    await storageRepo.appendGroupMessages(group.id, [msg(900)]);
+    expect(await storageRepo.restoreGroupConversation(group.id, id!)).toBe(true);
+    expect(idsOf(await storageRepo.getFullGroupConversation(group.id))).toEqual(idsOf([...range(0, 320), msg(900)]));
   });
 
   it('灵魂包：导出完整记录；导入时原有记录整份移开保留，不混进来', async () => {
@@ -129,7 +178,7 @@ describe('完整聊天记录', { timeout: 30_000 }, () => {
     expect(Buffer.byteLength(JSON.stringify(bundle, null, 2))).toBeLessThan(25 * 1024 * 1024);
   });
 
-  it('群聊：超过 300 条同样归档，清空和解散时一起删除', async () => {
+  it('群聊：超过 300 条同样归档，清空后读不到', async () => {
     const group = await storageRepo.createGroup({ name: '测试群', memberSlugs: [SLUG, 'lu-xi'] });
     for (let i = 0; i < 700; i += 50) await storageRepo.appendGroupMessages(group.id, range(i, i + 50));
     expect(await storageRepo.getGroupConversation(group.id, 0)).toHaveLength(300);

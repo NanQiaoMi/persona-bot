@@ -1,10 +1,11 @@
 "use client";
 import { thumbUrl } from "@/lib/media/thumb-url";
 
-import { Fragment, memo, useEffect, useMemo, useState } from "react";
+import { Fragment, memo, useEffect, useMemo, useState, type MouseEvent } from "react";
 import {
   ConversationMessage,
   GroupChat,
+  PersonaMode,
   PersonaRecord,
   PersonaSummary,
 } from "@/lib/storage/types";
@@ -19,7 +20,9 @@ import BotCreatedCardView from "./BotCreatedCardView";
 import PageArtifactCard from "./PageArtifactCard";
 import ThoughtSearchTrace from "./ThoughtSearchTrace";
 import MediaPendingCard from "./MediaPendingCard";
-import LineIcon from "./LineIcon";
+import MessageActions, { tapRevealsActions } from "./MessageActions";
+import QuoteLine from "./QuoteLine";
+import RegeneratePanel from "./RegeneratePanel";
 import { GrokMessageBody, formatSmartImTimestamp } from "./chat-message-body";
 import { buildMessageTimeline } from "@/lib/chat/message-timeline";
 import { AI_BUBBLE_SURFACE, CHAT_SYSTEM_ROW_SPACING } from "./chat-styles";
@@ -40,6 +43,11 @@ interface ChatMessageListProps {
   onRetryMedia?: (messageId: string, cardIndex: number) => Promise<void>;
   onOpenGroup?: (groupId: string) => void;
   onQuickCorrect: (msgIndex: number, reason: string) => Promise<void>;
+  onQuote: (msg: ConversationMessage) => void;
+  /** 可以重新生成的那条回复；群聊里、正在回复时为空 */
+  regenerableId: string | null;
+  activeMode: PersonaMode;
+  onRegenerate: (mode: PersonaMode) => void;
   setLightboxMedia: (media: LightboxMedia | null) => void;
 }
 
@@ -59,37 +67,42 @@ function ChatMessageList({
   onRetryMedia,
   onOpenGroup,
   onQuickCorrect,
+  onQuote,
+  regenerableId,
+  activeMode,
+  onRegenerate,
   setLightboxMedia,
 }: ChatMessageListProps) {
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [expandedReportsId, setExpandedReportsId] = useState<string | null>(null);
-  const [copiedMsgKey, setCopiedMsgKey] = useState<string | null>(null);
+  // 触屏点开了哪条消息的操作
+  const [openActionsKey, setOpenActionsKey] = useState<string | null>(null);
+  const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
   // 聊天气泡右键 / 悬停纠偏「不像 TA」
   const [correctingIdx, setCorrectingIdx] = useState<number | null>(null);
   const [correctionDraft, setCorrectionDraft] = useState("");
   const [correctionState, setCorrectionState] = useState<"idle" | "saving" | "done">("idle");
 
+  const panelOpen = correctingIdx !== null || regeneratingId !== null;
   useEffect(() => {
-    if (correctingIdx === null) return;
+    if (!panelOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setCorrectingIdx(null);
+      if (e.key !== "Escape") return;
+      setCorrectingIdx(null);
+      setRegeneratingId(null);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [correctingIdx]);
+  }, [panelOpen]);
 
-  const copyMessageText = async (key: string, text: string) => {
-    const clean = text.trim();
-    if (!clean || typeof navigator === "undefined" || !navigator.clipboard) return;
-    try {
-      await navigator.clipboard.writeText(clean);
-      setCopiedMsgKey(key);
-      setTimeout(() => {
-        setCopiedMsgKey((curr) => (curr === key ? null : curr));
-      }, 1500);
-    } catch {
-      // Ignore clipboard permission errors
-    }
+  const toggleActions = (e: MouseEvent<HTMLElement>, key: string) => {
+    if (!tapRevealsActions(e)) return;
+    setOpenActionsKey((prev) => (prev === key ? null : key));
+  };
+
+  const quote = (msg: ConversationMessage) => {
+    setOpenActionsKey(null);
+    onQuote(msg);
   };
 
   const submitCorrection = async (msgIdx: number, reason: string) => {
@@ -197,6 +210,9 @@ function ChatMessageList({
                           onSelectPersona={onSelectPersona}
                           renderBody={renderGroupBody}
                           onRetryMedia={onRetryMedia}
+                          actionsOpen={openActionsKey === msg.id}
+                          onBubbleClick={(e) => toggleActions(e, msg.id)}
+                          onQuote={() => quote(msg)}
                           botCreatedExists={
                             msg.botCreated
                               ? personas.some((p) => p.slug === msg.botCreated!.slug)
@@ -210,7 +226,7 @@ function ChatMessageList({
 
                 if (isUser) {
                   const userMsgKey = msg.id || `u-${idx}`;
-                  const isUserCopied = copiedMsgKey === userMsgKey;
+                  const canQuoteOrCopy = Boolean(msg.content.trim() || msg.imageUrl);
                   return (
                     <Fragment key={msg.id || `${msg.timestamp}-${idx}`}>
                       {timeDividerNode}
@@ -240,34 +256,17 @@ function ChatMessageList({
                             />
                           </button>
                         )}
-                        <div className="flex items-end justify-end gap-1.5 w-full">
-                          {msg.content.trim() && (
-                            <div className="hidden sm:inline-flex items-center p-0.5 rounded-full bg-[var(--surface-card)]/90 backdrop-blur-md border border-[var(--border-hairline)] shadow-[0_1px_4px_rgba(0,0,0,0.04)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.28)] opacity-0 translate-y-0.5 pointer-events-none group-hover/msg:opacity-100 group-hover/msg:translate-y-0 group-hover/msg:pointer-events-auto focus-within:opacity-100 focus-within:translate-y-0 focus-within:pointer-events-auto transition-all duration-150 shrink-0 mb-0.5">
-                              <button
-                                type="button"
-                                onClick={() => void copyMessageText(userMsgKey, msg.content)}
-                                title={isUserCopied ? "已复制" : "复制消息"}
-                                aria-label={isUserCopied ? "已复制" : "复制消息"}
-                                className={`w-6 h-6 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] active:scale-[0.94] transition-interactive cursor-pointer ${
-                                  isUserCopied
-                                    ? "text-[var(--accent-teal)]"
-                                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                                }`}
-                              >
-                                {isUserCopied ? (
-                                  <svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                    <path d="M5 13l4 4L19 7" />
-                                  </svg>
-                                ) : (
-                                  <svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                    <rect x="9" y="9" width="11" height="11" rx="2" />
-                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                                  </svg>
-                                )}
-                              </button>
-                            </div>
+                        <div className="flex items-end justify-end gap-1.5 w-full max-sm:flex-col">
+                          {canQuoteOrCopy && (
+                            <MessageActions
+                              className="max-sm:order-last"
+                              copyText={msg.content}
+                              open={openActionsKey === userMsgKey}
+                              onQuote={() => quote(msg)}
+                            />
                           )}
-                          <div className="max-w-[80%] sm:max-w-[74%] px-4 py-2.5 rounded-[20px] rounded-tr-[6px] bg-[var(--user-capsule)] text-[var(--user-capsule-text)] border border-black/[0.08] dark:border-white/[0.1] shadow-[0_1px_3px_rgba(0,0,0,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_2px_10px_rgba(0,0,0,0.28)] text-[14px] leading-[1.6] tracking-[-0.006em]">
+                          <div onClick={(e) => toggleActions(e, userMsgKey)} className="max-w-[80%] sm:max-w-[74%] px-4 py-2.5 rounded-[20px] rounded-tr-[6px] bg-[var(--user-capsule)] text-[var(--user-capsule-text)] border border-black/[0.08] dark:border-white/[0.1] shadow-[0_1px_3px_rgba(0,0,0,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_2px_10px_rgba(0,0,0,0.28)] text-[14px] leading-[1.6] tracking-[-0.006em]">
+                            {msg.quote && <QuoteLine quote={msg.quote} className="border-current/30 opacity-70" />}
                             <p className="whitespace-pre-wrap break-words">
                               {msg.content}
                             </p>
@@ -283,7 +282,8 @@ function ChatMessageList({
                 const isContinuation = Boolean(entry?.continuation);
                 const visibleBursts = bursts.filter((b) => (b || "").trim());
                 const aiMsgKey = msg.id || `a-${idx}`;
-                const isAiCopied = copiedMsgKey === aiMsgKey;
+                const canRegenerate = Boolean(msg.id) && msg.id === regenerableId;
+                const regenerateOpen = canRegenerate && regeneratingId === msg.id;
                 const canCorrect = !(msg.isFollowup && !msg.content);
 
                 return (
@@ -436,9 +436,10 @@ function ChatMessageList({
                     {/* Multi-Bubble IM Style Grok Bot Reply Stack（悬停静默操作栏 / 右键快捷纠偏） */}
                     {visibleBursts.length > 0 && (
                       <div
-                        className="flex items-end gap-1.5 w-full"
+                        className="flex items-end gap-1.5 w-full max-sm:flex-col max-sm:items-start"
                         onContextMenu={(e) => {
-                          if (!canCorrect) return;
+                          // 触屏长按也会触发这里：留给系统选字，操作用点一下气泡打开
+                          if (!canCorrect || window.matchMedia("(hover: none)").matches) return;
                           e.preventDefault();
                           setCorrectingIdx(correctingIdx === idx ? null : idx);
                           setCorrectionDraft("");
@@ -447,6 +448,7 @@ function ChatMessageList({
                       >
                         <div
                           data-bubble-run={entry?.runKey}
+                          onClick={(e) => toggleActions(e, aiMsgKey)}
                           className="max-w-[85%] sm:max-w-[580px] flex flex-col items-stretch gap-4 min-w-0"
                         >
                           {visibleBursts.map((burstText, bIdx) => (
@@ -463,58 +465,44 @@ function ChatMessageList({
                           ))}
                         </div>
 
-                        <div
-                          className={`hidden sm:inline-flex items-center gap-0.5 p-0.5 rounded-full bg-[var(--surface-card)]/90 backdrop-blur-md border border-[var(--border-hairline)] shadow-[0_1px_4px_rgba(0,0,0,0.04)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.28)] transition-all duration-150 shrink-0 mb-0.5 ${
-                            correctingIdx === idx
-                              ? "opacity-100 translate-y-0 pointer-events-auto"
-                              : "opacity-0 translate-y-0.5 pointer-events-none group-hover/msg:opacity-100 group-hover/msg:translate-y-0 group-hover/msg:pointer-events-auto focus-within:opacity-100 focus-within:translate-y-0 focus-within:pointer-events-auto"
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void copyMessageText(aiMsgKey, visibleBursts.join("\n"))
-                            }
-                            title={isAiCopied ? "已复制" : "复制回复"}
-                            aria-label={isAiCopied ? "已复制" : "复制回复"}
-                            className={`w-6 h-6 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] active:scale-[0.94] transition-interactive cursor-pointer ${
-                              isAiCopied
-                                ? "text-[var(--accent-teal)]"
-                                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                            }`}
-                          >
-                            {isAiCopied ? (
-                              <svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                <path d="M5 13l4 4L19 7" />
-                              </svg>
-                            ) : (
-                              <svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                <rect x="9" y="9" width="11" height="11" rx="2" />
-                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                              </svg>
-                            )}
-                          </button>
-                          {canCorrect && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setCorrectingIdx(correctingIdx === idx ? null : idx);
-                                setCorrectionDraft("");
-                                setCorrectionState("idle");
-                              }}
-                              title="纠偏：这句不像 TA"
-                              aria-label="纠偏：这句不像 TA"
-                              className={`w-6 h-6 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] active:scale-[0.94] transition-interactive cursor-pointer ${
-                                correctingIdx === idx
-                                  ? "text-[var(--accent-teal)] bg-[var(--accent-teal)]/10"
-                                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                              }`}
-                            >
-                              <LineIcon name="shield" size={11.5} strokeWidth={1.8} />
-                            </button>
-                          )}
-                        </div>
+                        <MessageActions
+                          copyText={visibleBursts.join("\n")}
+                          open={correctingIdx === idx || regenerateOpen || openActionsKey === aiMsgKey}
+                          onQuote={() => quote(msg)}
+                          onCorrect={
+                            canCorrect
+                              ? () => {
+                                  setRegeneratingId(null);
+                                  setCorrectingIdx(correctingIdx === idx ? null : idx);
+                                  setCorrectionDraft("");
+                                  setCorrectionState("idle");
+                                }
+                              : undefined
+                          }
+                          correcting={correctingIdx === idx}
+                          onRegenerate={
+                            canRegenerate
+                              ? () => {
+                                  setCorrectingIdx(null);
+                                  setRegeneratingId(regenerateOpen ? null : msg.id);
+                                }
+                              : undefined
+                          }
+                          regenerating={regenerateOpen}
+                        />
                       </div>
+                    )}
+
+                    {regenerateOpen && (
+                      <RegeneratePanel
+                        currentMode={activeMode}
+                        onPick={(mode) => {
+                          setRegeneratingId(null);
+                          setOpenActionsKey(null);
+                          onRegenerate(mode);
+                        }}
+                        onClose={() => setRegeneratingId(null)}
+                      />
                     )}
 
                     {correctingIdx === idx && (

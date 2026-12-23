@@ -41,6 +41,7 @@ import {
   ConversationMessage,
   GroupChat,
   MediaCard,
+  MessageQuote,
   PersonaMode,
   PersonaRecord,
 } from '@/lib/storage/types';
@@ -50,7 +51,7 @@ export interface GroupTurnRequest {
   /** 用户这轮说的话；kickoff 时可为空 */
   userText?: string;
   /** 用户连发的几条（合并成一轮）；提供时优先于 userText */
-  userTurns?: Array<{ content: string; imageUrl?: string; timestamp?: string }>;
+  userTurns?: Array<{ content: string; imageUrl?: string; timestamp?: string; quote?: MessageQuote }>;
   imageUrl?: string;
   timestamp?: string;
   mode?: PersonaMode;
@@ -208,7 +209,7 @@ export async function executeGroupTurn(
   } else {
     const turns = (req.userTurns && req.userTurns.length > 0
       ? req.userTurns
-      : [{ content: triggerText, imageUrl: req.imageUrl, timestamp: req.timestamp }]
+      : [{ content: triggerText, imageUrl: req.imageUrl, timestamp: req.timestamp, quote: undefined }]
     ).filter((t) => (t.content || '').trim() || t.imageUrl);
     if (turns.length === 0) {
       throw new Error('群聊消息不能为空');
@@ -220,6 +221,7 @@ export async function executeGroupTurn(
         content: (t.content || '').trim() || '[图片]',
         timestamp: t.timestamp || new Date().toISOString(),
         imageUrl: t.imageUrl,
+        quote: t.quote,
         mode: req.mode,
       };
       newMessages.push(userMsg);
@@ -309,9 +311,16 @@ export async function executeGroupTurn(
     }
   }
 
-  const speakers = req.kickoff
+  const picked = req.kickoff
     ? pickSpeakers({ text: '大家', members, history, maxSpeakers: Math.min(3, members.length) })
     : pickSpeakers({ text: triggerText, members, history, availabilityOf, sulkingLevelOf });
+  // 你引用了谁的话、又没另外点名：由 TA 先接
+  const quotedId = req.kickoff ? undefined : req.userTurns?.findLast((t) => t.quote)?.quote?.id;
+  const quotedSlug = quotedId && history.find((m) => m.id === quotedId)?.fromBot?.slug;
+  const quoted = mentionedDirect.length === 0 && members.find((m) => m.slug === quotedSlug);
+  const speakers = quoted
+    ? [quoted, ...picked.filter((m) => m.slug !== quoted.slug)].slice(0, Math.max(1, picked.length))
+    : picked;
 
   // 喊了所有人、却有人睡着没回：在群里留一条灰色提示，免得像被无视（近期已提示过就不重复）
   // 点名了具体的人（@夏柚 @鹿汐 你们两个呢）就不算喊所有人，不提示

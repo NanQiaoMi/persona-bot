@@ -39,8 +39,9 @@ export async function PATCH(
     const patch: { name?: string; topic?: string; lastMessage?: string } = {};
     if (typeof body?.name === 'string' && body.name.trim()) patch.name = body.name.trim().slice(0, 30);
     if (typeof body?.topic === 'string') patch.topic = body.topic.trim().slice(0, 120) || undefined;
+    let clearedId: string | null = null;
     if (body?.clearMessages === true) {
-      await storageRepo.saveGroupConversation(id, []);
+      clearedId = await storageRepo.clearGroupConversation(id);
       patch.lastMessage = '';
     }
     const group = await storageRepo.updateGroup(id, patch);
@@ -50,7 +51,7 @@ export async function PATCH(
         { status: 404 }
       );
     }
-    return NextResponse.json({ success: true, group });
+    return NextResponse.json({ success: true, group, ...(clearedId ? { clearedId } : {}) });
   } catch (error) {
     console.error('Update group error:', error);
     return NextResponse.json(

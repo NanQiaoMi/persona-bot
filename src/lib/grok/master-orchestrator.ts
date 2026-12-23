@@ -1,3 +1,4 @@
+import { withQuoteContext } from '@/lib/chat/quote';
 import {
   ChatTurnRequest,
   executeGrokChatTurn,
@@ -109,6 +110,7 @@ export async function executeMasterBotTurn(
       content: lastUserText,
       timestamp: lastUserMsgObj.timestamp || nowIso,
       imageUrl: lastUserMsgObj.imageUrl,
+      quote: lastUserMsgObj.quote,
     };
     const reply: ConversationMessage = {
       id: `msg_${Date.now()}_master_group`,
@@ -146,6 +148,7 @@ export async function executeMasterBotTurn(
       content: lastUserText,
       timestamp: lastUserMsgObj.timestamp || nowIso,
       imageUrl: lastUserMsgObj.imageUrl,
+      quote: lastUserMsgObj.quote,
     };
     const reply: ConversationMessage = {
       id: `msg_${Date.now()}_master_create`,
@@ -188,6 +191,7 @@ export async function executeMasterBotTurn(
   let completedCount = 0;
   /** 真正由模型写出来的汇报数（离线话术与报错不算） */
   let liveCount = 0;
+  let degraded: Parameters<NonNullable<ChatTurnRequest['onDegraded']>>[0] | undefined;
 
   await Promise.all(
     targets.map(async (bot, idx) => {
@@ -198,7 +202,7 @@ export async function executeMasterBotTurn(
           messages: [
             {
               role: 'user',
-              content: `[来自主控 Bot「${master?.name || '猫咪的bot'}」的任务分派]\n${lastUserText}\n\n请用你的专业视角给出简洁、可核查的核心发现（2~4句即可）。`,
+              content: `[来自主控 Bot「${master?.name || '猫咪的bot'}」的任务分派]\n${withQuoteContext(lastUserMsgObj)}\n\n请用你的专业视角给出简洁、可核查的核心发现（2~4句即可）。`,
               // 沿用你这句话的时间：重试派活时子 Bot 能认出是同一个任务，不会重复记一遍
               timestamp: lastUserMsgObj.timestamp || new Date().toISOString(),
             },
@@ -210,6 +214,9 @@ export async function executeMasterBotTurn(
           requestPhoto: false,
           modelId: req.modelId,
           signal: req.signal,
+          onDegraded: (info) => {
+            degraded ??= info;
+          },
         });
 
         completedCount += 1;
@@ -252,12 +259,16 @@ export async function executeMasterBotTurn(
           content: lastUserText,
           timestamp: lastUserMsgObj.timestamp || new Date(startMs).toISOString(),
           imageUrl: lastUserMsgObj.imageUrl,
+          quote: lastUserMsgObj.quote,
           mode: req.mode || 'analytical',
         },
       ]);
     }
     throwIfStopped(req.signal);
   }
+
+  // 一个助手都没连上模型：说清楚原因，否则看起来像什么都没发生
+  if (liveCount === 0 && degraded) onEvent?.({ type: 'degraded', ...degraded });
 
   // 重试时一个助手都没连上模型：保留原来的汇总，不拿离线话术换掉它
   const previousSummary = oldReplies.find((m) => m.interBotReports?.length);
@@ -330,6 +341,7 @@ export async function executeMasterBotTurn(
     content: lastUserText,
     timestamp: lastUserMsgObj.timestamp || new Date().toISOString(),
     imageUrl: lastUserMsgObj.imageUrl,
+    quote: lastUserMsgObj.quote,
     mode: req.mode || 'analytical',
   };
 

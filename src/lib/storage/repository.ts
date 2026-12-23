@@ -7,7 +7,11 @@ import {
   appendToArchive,
   joinHistory,
   readArchive,
-  removeArchive,
+  listCleared,
+  moveToCleared,
+  purgeExpiredCleared,
+  restoreCleared,
+  type ClearedHistory,
   setAsideHistory,
 } from '@/lib/storage/history-archive';
 import path from 'path';
@@ -945,12 +949,67 @@ export class UnifiedStorageRepository {
     await writeRecentMessages(this.getPersonaDir(slug), messages, RECENT_CHAT_LIMIT);
   }
 
-  /** 覆盖最近的聊天；传空数组 = 清空，连同归档一起删除 */
+  /** 覆盖最近的聊天；传空数组 = 清空，移进回收区 */
   async saveConversation(slug: string, messages: ConversationMessage[]): Promise<void> {
+    if (messages.length === 0) {
+      await this.clearConversation(slug);
+      return;
+    }
+    return this.withLock(`conv:${sanitizeSlug(slug)}`, () => this.writeConversationFile(slug, messages));
+  }
+
+  /**
+   * 清空单聊：记录移进回收区保留 7 天，返回回收编号（本来就没有消息时为 null）。
+   * 旧摘要和待关心的事一起收走，避免新对话里冒出上一段的记忆；恢复时一并放回。
+   */
+  async clearConversation(slug: string): Promise<string | null> {
     return this.withLock(`conv:${sanitizeSlug(slug)}`, async () => {
-      await this.writeConversationFile(slug, messages);
-      if (messages.length === 0) await removeArchive(this.getPersonaDir(slug));
+      const recent = await this.getConversation(slug, 0);
+      const { summary, pendingTopics } = await this.getMemoryState(slug);
+      const id = await moveToCleared(this.getPersonaDir(slug), recent, { summary, pendingTopics });
+      await this.writeConversationFile(slug, []);
+      await this.updateMemoryState(slug, (state) => ({ ...state, summary: undefined, pendingTopics: [] }));
+      return id;
     });
+  }
+
+  /** 恢复清空过的单聊；清空之后新聊的接在后面。编号不存在时返回 false */
+  async restoreConversation(slug: string, clearedId: string): Promise<boolean> {
+    return this.withLock(`conv:${sanitizeSlug(slug)}`, async () => {
+      const recent = await this.getConversation(slug, 0);
+      const restored = await restoreCleared(this.getPersonaDir(slug), clearedId, recent);
+      if (!restored) return false;
+      await this.writeConversationFile(slug, restored.messages.slice(-RECENT_CHAT_LIMIT));
+      if (isRecord(restored.extra)) {
+        const old = restored.extra as ConversationMemoryState;
+        await this.updateMemoryState(slug, (state) => ({
+          ...state,
+          summary: state.summary ?? old.summary,
+          pendingTopics: [...(old.pendingTopics ?? []), ...(state.pendingTopics ?? [])],
+        }));
+      }
+      return true;
+    });
+  }
+
+  async listClearedConversations(slug: string): Promise<ClearedHistory[]> {
+    return listCleared(this.getPersonaDir(slug));
+  }
+
+  async listClearedGroupConversations(id: string): Promise<ClearedHistory[]> {
+    return listCleared(this.getGroupDir(id));
+  }
+
+  /** 定时执行：清空满 7 天的聊天彻底删除，返回删掉几份 */
+  async purgeExpiredClearedHistory(nowMs = Date.now()): Promise<number> {
+    let purged = 0;
+    for (const root of [this.baseDir, this.getGroupsDir()]) {
+      const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
+      for (const e of entries) {
+        if (e.isDirectory()) purged += await purgeExpiredCleared(path.join(root, e.name), nowMs);
+      }
+    }
+    return purged;
   }
 
   /** 完整聊天记录（归档 + 最近），按先后顺序 */
@@ -1706,11 +1765,31 @@ export class UnifiedStorageRepository {
     await writeRecentMessages(this.getGroupDir(id), messages, RECENT_GROUP_LIMIT);
   }
 
-  /** 覆盖最近的群聊；传空数组 = 清空，连同归档一起删除 */
+  /** 覆盖最近的群聊；传空数组 = 清空，移进回收区 */
   async saveGroupConversation(id: string, messages: ConversationMessage[]): Promise<void> {
+    if (messages.length === 0) {
+      await this.clearGroupConversation(id);
+      return;
+    }
+    return this.withLock(`group-conv:${sanitizeSlug(id)}`, () => this.writeGroupConversationFile(id, messages));
+  }
+
+  /** 清空群聊：记录移进回收区保留 7 天，返回回收编号 */
+  async clearGroupConversation(id: string): Promise<string | null> {
     return this.withLock(`group-conv:${sanitizeSlug(id)}`, async () => {
-      await this.writeGroupConversationFile(id, messages);
-      if (messages.length === 0) await removeArchive(this.getGroupDir(id));
+      const clearedId = await moveToCleared(this.getGroupDir(id), await this.getGroupConversation(id, 0));
+      await this.writeGroupConversationFile(id, []);
+      return clearedId;
+    });
+  }
+
+  async restoreGroupConversation(id: string, clearedId: string): Promise<boolean> {
+    return this.withLock(`group-conv:${sanitizeSlug(id)}`, async () => {
+      const recent = await this.getGroupConversation(id, 0);
+      const restored = await restoreCleared(this.getGroupDir(id), clearedId, recent);
+      if (!restored) return false;
+      await this.writeGroupConversationFile(id, restored.messages.slice(-RECENT_GROUP_LIMIT));
+      return true;
     });
   }
 

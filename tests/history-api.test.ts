@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { GET as getHistory } from '@/app/api/history/route';
 import { GET as exportHistory } from '@/app/api/history/export/route';
 import { GET as searchRoute } from '@/app/api/history/search/route';
+import { GET as listCleared, POST as restoreCleared } from '@/app/api/history/cleared/route';
+import { POST as clearRoute } from '@/app/api/conversations/route';
 import { storageRepo } from '@/lib/storage/repository';
 import type { ConversationMessage } from '@/lib/storage/types';
 
@@ -51,6 +53,24 @@ describe('聊天记录接口（5000 条）', { timeout: 30_000 }, () => {
     expect(page.messages.at(-1).id).toBe('h109');
     const found = await (await call(searchRoute, '/api/history/search', { groupId: group.id, q: '第11条' })).json();
     expect(found.hits[0]).toMatchObject({ id: 'h11', speaker: '鹿汐' });
+  });
+
+  it('清空后能列出并恢复；编号不对时 404', async () => {
+    const clearedRes = await clearRoute(
+      new Request('http://localhost/api/conversations', {
+        method: 'POST',
+        body: JSON.stringify({ slug: SLUG, messages: [] }),
+      })
+    );
+    const { clearedId } = await clearedRes.json();
+    const listed = await (await call(listCleared, '/api/history/cleared', { slug: SLUG })).json();
+    expect(listed.items[0]).toMatchObject({ id: clearedId, count: 5000 });
+    const post = (body: unknown) =>
+      restoreCleared(new Request('http://localhost/api/history/cleared', { method: 'POST', body: JSON.stringify(body) }));
+    expect((await post({ slug: SLUG, id: '1234567890123' })).status).toBe(404);
+    expect((await post({ slug: SLUG })).status).toBe(400);
+    expect((await post({ slug: SLUG, id: clearedId })).status).toBe(200);
+    expect(await storageRepo.getFullConversation(SLUG)).toHaveLength(5000);
   });
 
   it('参数不对时给出明确状态，不会 500', async () => {

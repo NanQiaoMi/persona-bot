@@ -8,6 +8,7 @@ import {
   historyAfterWaiting,
   postChatStream,
   requestStopTurn,
+  toRequestMessage,
 } from "@/lib/chat/switch-sync";
 import type {
   ConversationMessage,
@@ -154,12 +155,7 @@ export function useStreamRequest(
             kickoff: options?.kickoff,
             regenerate: options?.regenerate,
             mentionedSlug: requestGroupId ? undefined : options?.mentionedSlug,
-            messages: history.map((m) => ({
-              role: m.role,
-              content: m.content,
-              imageUrl: m.imageUrl,
-              timestamp: m.timestamp,
-            })),
+            messages: history.map(toRequestMessage),
             mode: modeToUse,
             thinkMode,
             deepSearch: useDeepSearch,

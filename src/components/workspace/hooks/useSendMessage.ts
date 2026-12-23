@@ -1,5 +1,6 @@
-import type { ConversationMessage, PersonaMode } from "@/lib/storage/types";
+import type { ConversationMessage, MessageQuote, PersonaMode } from "@/lib/storage/types";
 import { channelKey, fetchChannelMessages, requestStopTurn } from "@/lib/chat/switch-sync";
+import { showToast } from "@/lib/ui/feedback";
 import { useEffect } from "react";
 import type { ChatChannel } from "./useChatChannel";
 import type { useDrafts } from "./useDrafts";
@@ -37,7 +38,6 @@ export function useSendMessage(
     streamSessionIdRef,
     applyServerMessages,
     pendingLocalMsgsByChannelRef,
-    activeSlug,
     setOlderMessages,
   } = channel;
   const {
@@ -61,6 +61,7 @@ export function useSendMessage(
     requestPhoto?: boolean;
     requestSticker?: boolean;
     mentionedSlug?: string;
+    quote?: MessageQuote;
   }) => {
     const text =
       input.trim() ||
@@ -83,6 +84,7 @@ export function useSendMessage(
       content: text || "[发送了一张图片]",
       timestamp: new Date().toISOString(),
       imageUrl: options?.imageUrl,
+      quote: options?.quote,
       mode: activeMode,
     };
 
@@ -153,50 +155,37 @@ export function useSendMessage(
     });
   };
 
-  const handleRegenerate = async (
-    msgIndex: number,
-    overrideMode?: PersonaMode
-  ) => {
+  /** 重新生成最后一轮（只用于单聊）。以最后一句你说的话为准，不看列表序号：列表里可能还有翻出来的旧消息 */
+  const handleRegenerate = async (overrideMode?: PersonaMode) => {
     if (streaming) return;
     if (activeGroupIdRef.current) return;
+    const lastUserIdx = messages.findLastIndex((m) => m.role === "user");
+    if (lastUserIdx === -1) return;
     const modeToUse = overrideMode || activeMode;
-    if (overrideMode) {
-      setActiveMode(overrideMode);
-    }
-    let truncateIdx = msgIndex;
-    while (truncateIdx > 0 && messages[truncateIdx - 1]?.role === "assistant") {
-      truncateIdx -= 1;
-    }
-    const truncated = messages.slice(0, truncateIdx);
-    if (truncated.length === 0) return;
+    if (overrideMode) setActiveMode(overrideMode);
+    const truncated = messages.slice(0, lastUserIdx + 1);
     const slug = activeSlugRef.current;
     // TA 自己主动来找你的消息不是对这句话的回复，留在界面上
-    setMessages([...truncated, ...messages.slice(truncateIdx).filter((m) => m.proactive)]);
+    setMessages([...truncated, ...messages.slice(lastUserIdx + 1).filter((m) => m.proactive)]);
     await runStreamRequest(truncated, modeToUse, { regenerate: true });
     // 以服务端为准刷新一次：没生成成功时，原来的回复要重新显示出来
     const sessionId = streamSessionIdRef.current;
     const latest = await fetchChannelMessages({ slug });
-    if (latest && streamSessionIdRef.current === sessionId && activeSlugRef.current === slug && !activeGroupIdRef.current) {
-      applyServerMessages(channelKey({ slug }), latest, false);
-    }
+    if (streamSessionIdRef.current !== sessionId || activeSlugRef.current !== slug || activeGroupIdRef.current) return;
+    if (latest) applyServerMessages(channelKey({ slug }), latest, false);
+    // 连服务都连不上：没有新回复时把原来的放回来
+    else setMessages((prev) => (prev[prev.length - 1]?.role === "user" ? messages : prev));
   };
 
   const handleClearHistory = async () => {
-    setOlderMessages(null);
+    const target = { slug: activeSlugRef.current, groupId: activeGroupIdRef.current };
+    const key = channelKey(target);
     streamAbortRef.current?.abort();
     streamAbortRef.current = null;
     clearScheduledFollowup();
     // 先停掉还在写的一轮，免得清空后又冒出一条回复
-    await requestStopTurn({ slug: activeSlugRef.current, groupId: activeGroupIdRef.current });
-    const key = channelKey({ slug: activeSlugRef.current, groupId: activeGroupIdRef.current });
-    delete pendingLocalMsgsByChannelRef.current[key];
-    if (
-      pendingBurstDataRef.current &&
-      channelKey({
-        slug: pendingBurstDataRef.current.slug,
-        groupId: pendingBurstDataRef.current.groupId,
-      }) === key
-    ) {
+    await requestStopTurn(target);
+    if (pendingBurstDataRef.current && channelKey(pendingBurstDataRef.current) === key) {
       if (burstTimerRef.current) {
         clearTimeout(burstTimerRef.current);
         burstTimerRef.current = null;
@@ -204,36 +193,70 @@ export function useSendMessage(
       pendingBurstDataRef.current = null;
       setPendingBurst(false);
     }
-    if (activeGroupIdRef.current) {
-      const gid = activeGroupIdRef.current;
-      try {
-        await fetch(`/api/groups/${encodeURIComponent(gid)}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ clearMessages: true }),
-        });
-        setMessages([]);
-        await loadGroups();
-      } catch (err) {
-        console.error("Failed to clear group messages:", err);
-      }
-      return;
-    }
     try {
-      await fetch("/api/conversations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          slug: activeSlug,
-          messages: [],
-        }),
-      });
-      setMessages([]);
-      await loadPersonaList();
+      const res = target.groupId
+        ? await fetch(`/api/groups/${encodeURIComponent(target.groupId)}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ clearMessages: true }),
+          })
+        : await fetch("/api/conversations", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ slug: target.slug, messages: [] }),
+          });
+      const data = await res.json();
+      if (!data?.success) throw new Error("clear failed");
+      delete pendingLocalMsgsByChannelRef.current[key];
+      if (isViewing(key)) {
+        setOlderMessages(null);
+        setMessages([]);
+      }
+      const clearedId: string | undefined = data.clearedId;
+      if (clearedId) {
+        showToast("已清空，7 天内可在「聊天记录」里恢复", "success", {
+          label: "撤回",
+          onClick: () => void handleRestoreHistory(target, clearedId),
+        });
+      }
+      await (target.groupId ? loadGroups() : loadPersonaList());
     } catch (err) {
       console.error("Failed to clear history:", err);
+      showToast("没清空成功，请再试一次", "error");
     }
   };
 
-  return { handleSend, handleQuickSend, handleClearHistory, handleRegenerate };
+  const isViewing = (key: string) =>
+    channelKey({ slug: activeSlugRef.current, groupId: activeGroupIdRef.current }) === key;
+
+  /** 恢复清空过的聊天；清空之后新聊的接在后面 */
+  const handleRestoreHistory = async (
+    target: { slug: string; groupId?: string | null },
+    clearedId: string
+  ): Promise<boolean> => {
+    const key = channelKey(target);
+    try {
+      const res = await fetch("/api/history/cleared", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...(target.groupId ? { groupId: target.groupId } : { slug: target.slug }), id: clearedId }),
+      });
+      const data = await res.json();
+      if (!data?.success) throw new Error(data?.error || "restore failed");
+      const latest = await fetchChannelMessages(target);
+      if (latest && isViewing(key)) {
+        setOlderMessages(null);
+        applyServerMessages(key, latest, false);
+      }
+      showToast("聊天已恢复");
+      await (target.groupId ? loadGroups() : loadPersonaList());
+      return true;
+    } catch (err) {
+      console.error("Failed to restore history:", err);
+      showToast("没恢复成功，请再试一次", "error");
+      return false;
+    }
+  };
+
+  return { handleSend, handleQuickSend, handleClearHistory, handleRestoreHistory, handleRegenerate };
 }

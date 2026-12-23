@@ -13,7 +13,8 @@ import {
   readJsonWithLimit,
 } from '@/lib/http/body-limit';
 import { enqueueNewMediaCards } from '@/lib/media/media-jobs';
-import type { ConversationMessage, PersonaMode } from '@/lib/storage/types';
+import { parseQuote } from '@/lib/chat/quote';
+import type { ConversationMessage, MessageQuote, PersonaMode } from '@/lib/storage/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -125,6 +126,7 @@ interface NormalizedInputMessage {
   content: string;
   imageUrl?: string;
   timestamp?: string;
+  quote?: MessageQuote;
 }
 
 function validateAndNormalizeMessages(
@@ -201,6 +203,7 @@ function validateAndNormalizeMessages(
       content: textContent,
       imageUrl: derivedImageUrl,
       timestamp: typeof obj.timestamp === 'string' ? obj.timestamp : undefined,
+      quote: obj.role === 'user' ? parseQuote(obj.quote) : undefined,
     });
   }
 
@@ -210,8 +213,8 @@ function validateAndNormalizeMessages(
 /** 末尾连续的用户消息（连发合并后一起发来的那几条） */
 function trailingUserTurns(
   messages: NormalizedInputMessage[]
-): Array<{ content: string; imageUrl?: string; timestamp?: string }> {
-  const out: Array<{ content: string; imageUrl?: string; timestamp?: string }> = [];
+): Array<Omit<NormalizedInputMessage, 'role'>> {
+  const out: Array<Omit<NormalizedInputMessage, 'role'>> = [];
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const m = messages[i];
     if (m.role !== 'user') break;
@@ -219,6 +222,7 @@ function trailingUserTurns(
       content: m.content,
       imageUrl: m.imageUrl,
       timestamp: m.timestamp,
+      quote: m.quote,
     });
   }
   return out.slice(-6);

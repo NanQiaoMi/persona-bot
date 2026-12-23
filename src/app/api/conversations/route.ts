@@ -121,11 +121,10 @@ export async function POST(request: Request) {
       );
     }
 
-    await storageRepo.saveConversation(slug, messages as ConversationMessage[]);
-    if (messages.length === 0) {
-      // 「新对话」：旧摘要和待关心的事一起清掉，避免新对话里冒出上一段的记忆
-      await storageRepo.updateMemoryState(slug, (state) => ({ ...state, summary: undefined, pendingTopics: [] }));
-    }
+    // 「新对话」：原来的记录移进回收区，7 天内可以恢复
+    let clearedId: string | null = null;
+    if (messages.length === 0) clearedId = await storageRepo.clearConversation(slug);
+    else await storageRepo.saveConversation(slug, messages as ConversationMessage[]);
 
     // 避免普通会话消息保存请求无条件覆盖服务端最新情绪状态：
     // 1) 若携带 expectedVersion，走严格乐观锁校验（冲突返回 409）；
@@ -168,6 +167,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       savedCount: messages.length,
+      ...(clearedId ? { clearedId } : {}),
     });
   } catch (error) {
     if (error instanceof BodyTooLargeError) {
