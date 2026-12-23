@@ -3,6 +3,13 @@ import fs from 'fs/promises';
 import { decryptSecret, encryptSecret } from '@/lib/auth/crypto';
 import { messagePreviewText } from '@/lib/chat/preview';
 import type { OutreachState } from '@/lib/proactive/scheduler';
+import {
+  appendToArchive,
+  joinHistory,
+  readArchive,
+  removeArchive,
+  setAsideHistory,
+} from '@/lib/storage/history-archive';
 import path from 'path';
 import {
   BUILTIN_PRESET_SCENE_ASSETS,
@@ -263,6 +270,55 @@ async function writeFileAtomic(
     await fs.rm(tmp, { force: true }).catch(() => {});
     throw err;
   }
+}
+
+/** 主文件里保留的最近条数；更早的在归档里，不会丢 */
+const RECENT_CHAT_LIMIT = 200;
+const RECENT_GROUP_LIMIT = 300;
+/** 灵魂包里聊天记录的体积上限：整包要能再导入（导入接口上限 25MB） */
+const BUNDLE_CHAT_MAX_BYTES = 20 * 1024 * 1024;
+
+/**
+ * 写聊天主文件；超出条数的旧消息先存进归档，成功后才从主文件移走。
+ * 归档失败时主文件一条不裁，下次写入会再试。
+ */
+async function writeRecentMessages(
+  dir: string,
+  messages: ConversationMessage[],
+  limit: number
+): Promise<void> {
+  await fs.mkdir(dir, { recursive: true });
+  let keep = messages;
+  if (messages.length > limit) {
+    try {
+      await appendToArchive(dir, messages.slice(0, -limit));
+      keep = messages.slice(-limit);
+    } catch (err) {
+      console.error('[storage] 旧聊天归档失败，暂时全部留在主文件：', err);
+    }
+  }
+  await writeFileAtomic(path.join(dir, 'conversations.json'), JSON.stringify(keep, null, 2), 'utf-8');
+}
+
+/** 改一条消息：先找主文件，找不到再找归档 */
+async function updateMessageIn(
+  dir: string,
+  recent: ConversationMessage[],
+  messageId: string,
+  mutator: (msg: ConversationMessage) => ConversationMessage,
+  limit: number
+): Promise<ConversationMessage | null> {
+  const idx = recent.findIndex((m) => m.id === messageId);
+  if (idx !== -1) {
+    recent[idx] = mutator(recent[idx]);
+    await writeRecentMessages(dir, recent, limit);
+    return recent[idx];
+  }
+  const archived = (await readArchive(dir)).find((m) => m.id === messageId);
+  if (!archived) return null;
+  const next = mutator(archived);
+  await appendToArchive(dir, [next]);
+  return next;
 }
 
 async function quarantineCorruptFile(targetPath: string): Promise<string | null> {
@@ -886,28 +942,38 @@ export class UnifiedStorageRepository {
   }
 
   private async writeConversationFile(slug: string, messages: ConversationMessage[]): Promise<void> {
-    const dir = this.getPersonaDir(slug);
-    await fs.mkdir(dir, { recursive: true });
-    const trimmed = messages.slice(-200);
-    await writeFileAtomic(
-      path.join(dir, 'conversations.json'),
-      JSON.stringify(trimmed, null, 2),
-      'utf-8'
+    await writeRecentMessages(this.getPersonaDir(slug), messages, RECENT_CHAT_LIMIT);
+  }
+
+  /** 覆盖最近的聊天；传空数组 = 清空，连同归档一起删除 */
+  async saveConversation(slug: string, messages: ConversationMessage[]): Promise<void> {
+    return this.withLock(`conv:${sanitizeSlug(slug)}`, async () => {
+      await this.writeConversationFile(slug, messages);
+      if (messages.length === 0) await removeArchive(this.getPersonaDir(slug));
+    });
+  }
+
+  /** 完整聊天记录（归档 + 最近），按先后顺序 */
+  async getFullConversation(slug: string): Promise<ConversationMessage[]> {
+    return this.withLock(`conv:${sanitizeSlug(slug)}`, async () =>
+      joinHistory(await readArchive(this.getPersonaDir(slug)), await this.getConversation(slug, 0))
     );
   }
 
-  async saveConversation(slug: string, messages: ConversationMessage[]): Promise<void> {
-    return this.withLock(`conv:${sanitizeSlug(slug)}`, () =>
-      this.writeConversationFile(slug, messages)
+  /** 按 id 找一条消息，已经归档的也能找到 */
+  async findConversationMessage(slug: string, messageId: string): Promise<ConversationMessage | undefined> {
+    return (
+      (await this.getConversation(slug, 0)).find((m) => m.id === messageId) ??
+      (await this.getFullConversation(slug)).find((m) => m.id === messageId)
     );
   }
 
   async appendMessages(slug: string, newMessages: ConversationMessage[]): Promise<ConversationMessage[]> {
     return this.withLock(`conv:${sanitizeSlug(slug)}`, async () => {
       const existing = await this.getConversation(slug, 0);
-      const merged = [...existing, ...newMessages].slice(-200);
+      const merged = [...existing, ...newMessages];
       await this.writeConversationFile(slug, merged);
-      return merged;
+      return merged.slice(-RECENT_CHAT_LIMIT);
     });
   }
 
@@ -924,9 +990,9 @@ export class UnifiedStorageRepository {
     return this.withLock(`conv:${sanitizeSlug(slug)}`, async () => {
       const existing = await this.getConversation(slug, 0);
       const kept = existing.filter((m) => m.role !== 'assistant' || !old.has(m.id));
-      const merged = [...kept, ...newMessages].slice(-200);
+      const merged = [...kept, ...newMessages];
       await this.writeConversationFile(slug, merged);
-      return merged;
+      return merged.slice(-RECENT_CHAT_LIMIT);
     });
   }
 
@@ -937,12 +1003,8 @@ export class UnifiedStorageRepository {
     mutator: (msg: ConversationMessage) => ConversationMessage
   ): Promise<ConversationMessage | null> {
     return this.withLock(`conv:${sanitizeSlug(slug)}`, async () => {
-      const list = await this.getConversation(slug, 0);
-      const idx = list.findIndex((m) => m.id === messageId);
-      if (idx === -1) return null;
-      list[idx] = mutator(list[idx]);
-      await this.writeConversationFile(slug, list);
-      return list[idx];
+      const recent = await this.getConversation(slug, 0);
+      return updateMessageIn(this.getPersonaDir(slug), recent, messageId, mutator, RECENT_CHAT_LIMIT);
     });
   }
 
@@ -1088,16 +1150,26 @@ export class UnifiedStorageRepository {
     const persona = await this.getPersona(slug);
     if (!persona) return null;
 
-    const [conversations, snapshots] = await Promise.all([
-      this.getConversation(slug, 200),
+    const [full, snapshots] = await Promise.all([
+      this.getFullConversation(slug),
       this.readSnapshotFiles(slug),
     ]);
+    // 从最新的往前装，装到体积上限为止；装不下的条数写进包里，不悄悄少
+    let start = full.length;
+    let bytes = 0;
+    while (start > 0) {
+      bytes += Buffer.byteLength(JSON.stringify(full[start - 1], null, 6)) + 16;
+      if (bytes > BUNDLE_CHAT_MAX_BYTES) break;
+      start -= 1;
+    }
+    const conversations = full.slice(start);
 
     return {
       schemaVersion: 1,
       exportedAt: new Date().toISOString(),
       persona,
       conversations,
+      ...(start > 0 ? { omittedOlderMessages: start } : {}),
       snapshots: snapshots.slice(0, 10),
     };
   }
@@ -1236,7 +1308,11 @@ export class UnifiedStorageRepository {
       });
 
       if (Array.isArray(bundle.conversations)) {
-        await this.saveConversation(safeTarget, bundle.conversations.slice(-200));
+        const imported = bundle.conversations;
+        await this.withLock(`conv:${safeTarget}`, async () => {
+          await setAsideHistory(this.getPersonaDir(safeTarget), await this.getConversation(safeTarget, 0));
+          await this.writeConversationFile(safeTarget, imported);
+        });
       }
 
       if (Array.isArray(bundle.snapshots) && bundle.snapshots.length > 0) {
@@ -1627,18 +1703,28 @@ export class UnifiedStorageRepository {
   }
 
   private async writeGroupConversationFile(id: string, messages: ConversationMessage[]): Promise<void> {
-    const dir = this.getGroupDir(id);
-    await fs.mkdir(dir, { recursive: true });
-    await writeFileAtomic(
-      path.join(dir, 'conversations.json'),
-      JSON.stringify(messages.slice(-300), null, 2),
-      'utf-8'
+    await writeRecentMessages(this.getGroupDir(id), messages, RECENT_GROUP_LIMIT);
+  }
+
+  /** 覆盖最近的群聊；传空数组 = 清空，连同归档一起删除 */
+  async saveGroupConversation(id: string, messages: ConversationMessage[]): Promise<void> {
+    return this.withLock(`group-conv:${sanitizeSlug(id)}`, async () => {
+      await this.writeGroupConversationFile(id, messages);
+      if (messages.length === 0) await removeArchive(this.getGroupDir(id));
+    });
+  }
+
+  /** 完整群聊记录（归档 + 最近），按先后顺序 */
+  async getFullGroupConversation(id: string): Promise<ConversationMessage[]> {
+    return this.withLock(`group-conv:${sanitizeSlug(id)}`, async () =>
+      joinHistory(await readArchive(this.getGroupDir(id)), await this.getGroupConversation(id, 0))
     );
   }
 
-  async saveGroupConversation(id: string, messages: ConversationMessage[]): Promise<void> {
-    return this.withLock(`group-conv:${sanitizeSlug(id)}`, () =>
-      this.writeGroupConversationFile(id, messages)
+  async findGroupMessage(id: string, messageId: string): Promise<ConversationMessage | undefined> {
+    return (
+      (await this.getGroupConversation(id, 0)).find((m) => m.id === messageId) ??
+      (await this.getFullGroupConversation(id)).find((m) => m.id === messageId)
     );
   }
 
@@ -1649,12 +1735,8 @@ export class UnifiedStorageRepository {
     mutator: (msg: ConversationMessage) => ConversationMessage
   ): Promise<ConversationMessage | null> {
     return this.withLock(`group-conv:${sanitizeSlug(id)}`, async () => {
-      const list = await this.getGroupConversation(id, 0);
-      const idx = list.findIndex((m) => m.id === messageId);
-      if (idx === -1) return null;
-      list[idx] = mutator(list[idx]);
-      await this.writeGroupConversationFile(id, list);
-      return list[idx];
+      const recent = await this.getGroupConversation(id, 0);
+      return updateMessageIn(this.getGroupDir(id), recent, messageId, mutator, RECENT_GROUP_LIMIT);
     });
   }
 
@@ -1664,9 +1746,9 @@ export class UnifiedStorageRepository {
   ): Promise<ConversationMessage[]> {
     return this.withLock(`group-conv:${sanitizeSlug(id)}`, async () => {
       const existing = await this.getGroupConversation(id, 0);
-      const merged = [...existing, ...newMessages].slice(-300);
+      const merged = [...existing, ...newMessages];
       await this.writeGroupConversationFile(id, merged);
-      return merged;
+      return merged.slice(-RECENT_GROUP_LIMIT);
     });
   }
 }

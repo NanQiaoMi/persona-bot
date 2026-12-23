@@ -375,6 +375,8 @@ export interface PersonaSoulBundle {
   exportedAt: string;
   persona: PersonaRecord;
   conversations: ConversationMessage[];
+  /** 聊天太多、超出导入体积上限时，没装进来的更早消息条数 */
+  omittedOlderMessages?: number;
   snapshots?: PersonaSnapshot[];
 }
 
