@@ -1,6 +1,7 @@
 import {
   ChatTurnRequest,
   executeGrokChatTurn,
+  repliesToReplace,
   StreamEvent,
 } from '@/lib/grok/stream-orchestrator';
 import { throwIfStopped } from '@/lib/chat/turn-stop';
@@ -66,9 +67,32 @@ export async function executeMasterBotTurn(
   };
   const lastUserText = lastUserMsgObj.content || '';
 
+  // 重试：这句话（内容和时间都相同）已经存过，就不再存一遍，新回复写入时换掉旧的
+  const stored = await storageRepo.getConversation('master-bot', 0);
+  const lastStoredUser = stored.findLast((m) => m.role === 'user');
+  const isRetry =
+    Boolean(lastUserMsgObj.timestamp) &&
+    lastStoredUser?.timestamp === lastUserMsgObj.timestamp &&
+    lastStoredUser?.content === lastUserText;
+  const oldReplies = isRetry ? repliesToReplace(stored) : [];
+  const saveTurn = (userRecord: ConversationMessage, reply: ConversationMessage) =>
+    isRetry
+      ? storageRepo.replaceReplies('master-bot', oldReplies.map((m) => m.id), [reply])
+      : storageRepo.appendMessages('master-bot', [userRecord, reply]);
+  const resendExisting = (reply: ConversationMessage) => {
+    onEvent?.({ type: 'message_part', message: reply, index: 0, total: 1, hasMore: false });
+    onEvent?.({ type: 'done', message: reply, messages: [reply] });
+    return reply;
+  };
+
   // 「拉个群聊聊 X」：建群并在主频道留下入群卡片，而不是派活汇总
   const groupIntent = detectGroupIntent(lastUserText, subBots);
   if (groupIntent && groupIntent.members.length >= 2) {
+    // 上次已经建好、群还在：直接沿用，不再建第二个
+    const made = oldReplies.find((m) => m.groupInvite);
+    if (made?.groupInvite && (await storageRepo.getGroup(made.groupInvite.groupId))) {
+      return resendExisting(made);
+    }
     const group = await storageRepo.createGroup({
       name: groupIntent.name,
       memberSlugs: groupIntent.members.map((m) => m.slug),
@@ -99,7 +123,7 @@ export async function executeMasterBotTurn(
         topic: group.topic,
       },
     };
-    await storageRepo.appendMessages('master-bot', [userRecord, reply]);
+    await saveTurn(userRecord, reply);
     onEvent?.({ type: 'message_part', message: reply, index: 0, total: 1, hasMore: false });
     onEvent?.({ type: 'done', message: reply, messages: [reply] });
     return reply;
@@ -108,6 +132,10 @@ export async function executeMasterBotTurn(
   // 「帮我建一个 XX 的 bot，叫 X」：直接建好，并在主频道留一张新 Bot 卡片
   const createIntent = detectCreateBotIntent(lastUserText);
   if (createIntent) {
+    const made = oldReplies.find((m) => m.botCreated);
+    if (made?.botCreated && (await storageRepo.getPersona(made.botCreated.slug))) {
+      return resendExisting(made);
+    }
     onEvent?.({ type: 'status', text: `正在给${createIntent.name || '新 Bot'}捏人设...` });
     const { card } = await createBotFromIntent(createIntent);
     const content = createdReplyText(card, { autoNamed: !createIntent.name });
@@ -127,7 +155,7 @@ export async function executeMasterBotTurn(
       bursts: [content],
       botCreated: card,
     };
-    await storageRepo.appendMessages('master-bot', [userRecord, reply]);
+    await saveTurn(userRecord, reply);
     onEvent?.({ type: 'message_part', message: reply, index: 0, total: 1, hasMore: false });
     onEvent?.({ type: 'done', message: reply, messages: [reply] });
     return reply;
@@ -158,6 +186,8 @@ export async function executeMasterBotTurn(
 
   const reports: InterBotReport[] = [];
   let completedCount = 0;
+  /** 真正由模型写出来的汇报数（离线话术与报错不算） */
+  let liveCount = 0;
 
   await Promise.all(
     targets.map(async (bot, idx) => {
@@ -169,9 +199,11 @@ export async function executeMasterBotTurn(
             {
               role: 'user',
               content: `[来自主控 Bot「${master?.name || '猫咪的bot'}」的任务分派]\n${lastUserText}\n\n请用你的专业视角给出简洁、可核查的核心发现（2~4句即可）。`,
-              timestamp: new Date().toISOString(),
+              // 沿用你这句话的时间：重试派活时子 Bot 能认出是同一个任务，不会重复记一遍
+              timestamp: lastUserMsgObj.timestamp || new Date().toISOString(),
             },
           ],
+          regenerate: isRetry,
           mode: req.mode || bot.defaultMode || 'analytical',
           thinkMode: false,
           deepSearch: Boolean(req.deepSearch),
@@ -181,6 +213,7 @@ export async function executeMasterBotTurn(
         });
 
         completedCount += 1;
+        if (!subResult.isDemoMode) liveCount += 1;
         onEvent?.({
           type: 'status',
           text: `${bot.name} 已回传结果 (${completedCount}/${targets.length})...`,
@@ -211,18 +244,24 @@ export async function executeMasterBotTurn(
 
   if (req.signal?.aborted) {
     // 你点了「停止」：只留下你说的话，不写半截汇总
-    await storageRepo.appendMessages('master-bot', [
-      {
-        id: `msg_${startMs}_user`,
-        role: 'user',
-        content: lastUserText,
-        timestamp: lastUserMsgObj.timestamp || new Date(startMs).toISOString(),
-        imageUrl: lastUserMsgObj.imageUrl,
-        mode: req.mode || 'analytical',
-      },
-    ]);
+    if (!isRetry) {
+      await storageRepo.appendMessages('master-bot', [
+        {
+          id: `msg_${startMs}_user`,
+          role: 'user',
+          content: lastUserText,
+          timestamp: lastUserMsgObj.timestamp || new Date(startMs).toISOString(),
+          imageUrl: lastUserMsgObj.imageUrl,
+          mode: req.mode || 'analytical',
+        },
+      ]);
+    }
     throwIfStopped(req.signal);
   }
+
+  // 重试时一个助手都没连上模型：保留原来的汇总，不拿离线话术换掉它
+  const previousSummary = oldReplies.find((m) => m.interBotReports?.length);
+  if (liveCount === 0 && previousSummary) return resendExisting(previousSummary);
 
   onEvent?.({
     type: 'status',
@@ -294,7 +333,7 @@ export async function executeMasterBotTurn(
     mode: req.mode || 'analytical',
   };
 
-  await storageRepo.appendMessages('master-bot', [userMessageRecord, assistantMessage]);
+  await saveTurn(userMessageRecord, assistantMessage);
 
   onEvent?.({
     type: 'done',

@@ -102,6 +102,7 @@ export function useStreamRequest(
       mentionedSlug?: string;
       deepSearchOverride?: boolean;
       kickoff?: boolean;
+      regenerate?: boolean;
     }
   ) => {
     const mySessionId = ++streamSessionIdRef.current;
@@ -151,6 +152,7 @@ export function useStreamRequest(
             slug: requestSlug,
             groupId: requestGroupId || undefined,
             kickoff: options?.kickoff,
+            regenerate: options?.regenerate,
             mentionedSlug: requestGroupId ? undefined : options?.mentionedSlug,
             messages: history.map((m) => ({
               role: m.role,

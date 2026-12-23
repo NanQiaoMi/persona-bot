@@ -911,6 +911,25 @@ export class UnifiedStorageRepository {
     });
   }
 
+  /**
+   * 重新生成：在同一把锁里删掉旧回复并写入新的，不会出现「旧的没了、新的还没来」的中间状态。
+   * 只删助手消息，你说过的话无论如何都不会被删。
+   */
+  async replaceReplies(
+    slug: string,
+    oldReplyIds: string[],
+    newMessages: ConversationMessage[]
+  ): Promise<ConversationMessage[]> {
+    const old = new Set(oldReplyIds);
+    return this.withLock(`conv:${sanitizeSlug(slug)}`, async () => {
+      const existing = await this.getConversation(slug, 0);
+      const kept = existing.filter((m) => m.role !== 'assistant' || !old.has(m.id));
+      const merged = [...kept, ...newMessages].slice(-200);
+      await this.writeConversationFile(slug, merged);
+      return merged;
+    });
+  }
+
   /** 在锁内修改单聊里的一条消息（生图回写等），不会和逐段存档互相覆盖 */
   async updateConversationMessage(
     slug: string,
