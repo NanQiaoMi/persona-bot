@@ -1,10 +1,11 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type {
   ConversationMessage,
   PersonaMode,
 } from "@/lib/storage/types";
 import type { StreamingState } from "@/lib/chat/stream-state";
-import { mergeServerWithLocalPending, pruneSavedPendingMessages } from "@/lib/chat/switch-sync";
+import { slideOlder, withOlder, type OlderMessages } from "@/lib/chat/history-window";
+import { channelKey, mergeServerWithLocalPending, pruneSavedPendingMessages } from "@/lib/chat/switch-sync";
 
 /** 当前聊天的公共状态：正在看哪个角色 / 群、消息列表、流式进度，以及各处共用的 ref。只存状态，不发请求 */
 export function useChatChannel(initialSlug?: string) {
@@ -13,6 +14,12 @@ export function useChatChannel(initialSlug?: string) {
   );
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
+  // 往上翻出来的旧消息。只用于显示，不参与同步，也不发给模型
+  const [olderMessages, setOlderMessages] = useState<OlderMessages | null>(null);
+  const displayMessages = useMemo(
+    () => withOlder(olderMessages, channelKey({ slug: activeSlug, groupId: activeGroupId }), messages),
+    [activeGroupId, activeSlug, messages, olderMessages]
+  );
   const [activeMode, setActiveMode] = useState<PersonaMode>("fun");
   const activeSlugRef = useRef(activeSlug);
   const activeGroupIdRef = useRef<string | null>(null);
@@ -53,6 +60,8 @@ export function useChatChannel(initialSlug?: string) {
       } else {
         delete pendingLocalMsgsByChannelRef.current[key];
       }
+      const prevLive = messagesRef.current;
+      setOlderMessages((prev) => (prev?.key === key ? slideOlder(prev, prevLive, serverMessages) : null));
       setMessages((prev) => {
         if (serverMessages.length === 0 && remaining.length === 0) {
           return fallbackEmpty ? [] : prev;
@@ -85,6 +94,9 @@ export function useChatChannel(initialSlug?: string) {
     loadedChannelSlugRef,
     setMessages,
     messages,
+    displayMessages,
+    olderMessages,
+    setOlderMessages,
     runStreamRequestRef,
     trackClientInflight,
     inputRef,

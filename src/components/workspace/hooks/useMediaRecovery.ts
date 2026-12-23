@@ -16,6 +16,8 @@ export function useMediaRecovery(channel: ChatChannel) {
     activeGroupIdRef,
     activeSlugRef,
     setMessages,
+    displayMessages,
+    setOlderMessages,
   } = channel;
   const requestMediaRecover = useCallback(async (target: { slug?: string; groupId?: string }) => {
     try {
@@ -131,7 +133,7 @@ export function useMediaRecovery(channel: ChatChannel) {
     async (messageId: string, cardIndex: number) => {
       const groupId = activeGroupIdRef.current;
       const channelSlug = activeSlugRef.current;
-      const target = messages.find((m) => m.id === messageId);
+      const target = displayMessages.find((m) => m.id === messageId);
       const slug = groupId ? target?.fromBot?.slug : channelSlug;
       const personaSlug = !groupId && target?.fromBot?.slug ? target.fromBot.slug : undefined;
       if (!target || !slug) return;
@@ -140,14 +142,15 @@ export function useMediaRecovery(channel: ChatChannel) {
         (Boolean(groupId) || activeSlugRef.current === channelSlug);
       const patchCard = (patch: Partial<MediaCard>) => {
         if (!isSameView()) return;
-        setMessages((prev) =>
-          prev.map((m) => {
+        const patchList = (list: ConversationMessage[]) =>
+          list.map((m) => {
             if (m.id !== messageId || !m.mediaCards?.[cardIndex]) return m;
             const cards = [...m.mediaCards];
             cards[cardIndex] = { ...cards[cardIndex], ...patch };
             return { ...m, mediaCards: cards };
-          })
-        );
+          });
+        setMessages(patchList);
+        setOlderMessages((prev) => prev && { ...prev, messages: patchList(prev.messages) });
       };
       patchCard({ status: "generating", waitingForNetwork: undefined, errorHint: undefined });
       try {
@@ -170,7 +173,7 @@ export function useMediaRecovery(channel: ChatChannel) {
         patchCard({ status: "error", errorHint: "网络不太好，还是没发出来" });
       }
     },
-    [activeGroupIdRef, activeSlugRef, messages, setMessages]
+    [activeGroupIdRef, activeSlugRef, displayMessages, setMessages, setOlderMessages]
   );
 
   return { requestMediaRecover, handleRetryMedia };

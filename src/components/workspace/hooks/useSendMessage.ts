@@ -38,6 +38,7 @@ export function useSendMessage(
     applyServerMessages,
     pendingLocalMsgsByChannelRef,
     activeSlug,
+    setOlderMessages,
   } = channel;
   const {
     input,
@@ -181,6 +182,7 @@ export function useSendMessage(
   };
 
   const handleClearHistory = async () => {
+    setOlderMessages(null);
     streamAbortRef.current?.abort();
     streamAbortRef.current = null;
     clearScheduledFollowup();

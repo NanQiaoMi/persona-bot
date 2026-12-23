@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import SplashScreen, { shouldShowSplash } from "./SplashScreen";
 import { useStableCallback } from "@/lib/hooks/use-stable-callback";
 import type { PersonaMode } from "@/lib/storage/types";
+import HistoryPanel from "./HistoryPanel";
 import LeftSidebar from "./LeftSidebar";
 import ChatStage from "./ChatStage";
 import StreamNoticeBar from "./StreamNoticeBar";
@@ -24,6 +25,7 @@ import { useReferencePortrait } from "./hooks/useReferencePortrait";
 import { useGroupList } from "./hooks/useGroupList";
 import { useMessageBurst } from "./hooks/useMessageBurst";
 import { useChannelReset } from "./hooks/useChannelReset";
+import { useOlderMessages } from "./hooks/useOlderMessages";
 import { useMediaRecovery } from "./hooks/useMediaRecovery";
 import { useInflightWatch } from "./hooks/useInflightWatch";
 import { useAmbientChat } from "./hooks/useAmbientChat";
@@ -118,6 +120,7 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
   } = useMessageBurst(channel);
   useChannelReset(channel, { flushPendingBurst, momentCheckTimersRef });
   const { handleRetryMedia, requestMediaRecover } = useMediaRecovery(channel);
+  const { olderState, loadOlder } = useOlderMessages(channel);
   const {
     backgroundTyping,
     checkInflightOnce,
@@ -213,6 +216,7 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
   const [showInspector, setShowInspector] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
   const [showCreateBot, setShowCreateBot] = useState(false);
@@ -346,7 +350,10 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
         onRetryMedia={handleRetryMedia}
         persona={displayPersona}
         personas={personas}
-        messages={messages}
+        messages={channel.displayMessages}
+        olderState={olderState}
+        onLoadOlder={loadOlder}
+        onOpenHistory={() => setShowHistory(true)}
         streaming={streaming}
         input={input}
         onChangeInput={setInput}
@@ -514,6 +521,14 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
         onSave={handleSavePersonaPatch}
       />
 
+      {showHistory && displayPersona && (
+        <HistoryPanel
+          key={activeGroup ? activeGroup.id : displayPersona.slug}
+          target={activeGroup ? { groupId: activeGroup.id } : { slug: displayPersona.slug }}
+          title={activeGroup ? activeGroup.name : displayPersona.name}
+          onClose={() => setShowHistory(false)}
+        />
+      )}
       <CommandPalette
         isOpen={showCommandPalette}
         onClose={() => setShowCommandPalette(false)}
