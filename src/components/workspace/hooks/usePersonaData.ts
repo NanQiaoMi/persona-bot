@@ -18,7 +18,7 @@ export function usePersonaData(
     applyServerMessages,
     loadedChannelSlugRef,
     setMessages,
-    messages,
+    displayMessages,
   } = channel;
   const { checkMomentsUpdate } = deps;
   const [personas, setPersonas] = useState<PersonaSummary[]>([]);
@@ -199,8 +199,8 @@ export function usePersonaData(
   };
 
   const handleQuickCorrect = async (msgIndex: number, reason: string) => {
-    const targetMsg = messages[msgIndex];
-    const prevUserMsg = msgIndex > 0 ? messages[msgIndex - 1] : undefined;
+    const targetMsg = displayMessages[msgIndex];
+    const prevUserMsg = msgIndex > 0 ? displayMessages[msgIndex - 1] : undefined;
     await handleAddCorrection(
       reason,
       "style",

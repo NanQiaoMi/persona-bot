@@ -2,6 +2,7 @@
 
 import type { StreamingState } from "@/lib/chat/stream-state";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { OlderState } from "./hooks/useOlderMessages";
 import LineIcon from "./LineIcon";
 import {
   ConversationMessage,
@@ -42,6 +43,10 @@ interface ChatStageProps {
   onStopStreaming?: () => void;
   onQuickCorrect: (msgIndex: number, reason: string) => Promise<void>;
   onRegenerate: (msgIndex: number, overrideMode?: PersonaMode) => void;
+  /** 更早的消息：none = 已经到头 */
+  olderState: OlderState;
+  onLoadOlder: () => Promise<void>;
+  onOpenHistory: () => void;
   onRelayToMaster?: (msg: ConversationMessage) => Promise<void>;
   onSelectPersona?: (slug: string) => void;
   thinkMode: boolean;
@@ -121,6 +126,9 @@ export default function ChatStage({
   onClearHistory,
   onStopStreaming,
   onQuickCorrect,
+  olderState,
+  onLoadOlder,
+  onOpenHistory,
   onSelectPersona,
   activeGroup,
   groupLoading = false,
@@ -178,6 +186,25 @@ export default function ChatStage({
   useLayoutEffect(() => {
     equalizeBubbleRuns(chatListRef.current);
   }, [messages, activeGroup]);
+
+  // 顶部插入更早的消息后，把滚动位置下移同样的高度，正在看的那条停在原处
+  const lastScrollTopRef = useRef(0);
+  const lastScrollHeightRef = useRef(0);
+  const firstMessageId = messages[0]?.id;
+  const prevFirstRef = useRef<{ first?: string; last?: string }>({});
+  const lastMessageId = messages[messages.length - 1]?.id;
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const prev = prevFirstRef.current;
+    const prepended = prev.first !== firstMessageId && prev.last === lastMessageId && Boolean(prev.first);
+    if (prepended && el.scrollHeight > lastScrollHeightRef.current) {
+      el.scrollTop = lastScrollTopRef.current + (el.scrollHeight - lastScrollHeightRef.current);
+      lastScrollTopRef.current = el.scrollTop;
+    }
+    prevFirstRef.current = { first: firstMessageId, last: lastMessageId };
+    lastScrollHeightRef.current = el.scrollHeight;
+  }, [messages, firstMessageId, lastMessageId]);
 
   // 侧栏/窗口变化导致聊天区宽度变化时重算；只看宽度，避免流式输出的高度变化引发空转
   useEffect(() => {
@@ -244,6 +271,11 @@ export default function ChatStage({
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
+    const goingUp = el.scrollTop < lastScrollTopRef.current;
+    lastScrollTopRef.current = el.scrollTop;
+    lastScrollHeightRef.current = el.scrollHeight;
+    // 只在往上翻时触发：打开聊天自动滚到底的途中也会经过顶部
+    if (goingUp && el.scrollTop < 240 && olderState === "idle") void onLoadOlder();
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     const nearBottom = distanceFromBottom <= 120;
     isNearBottomRef.current = nearBottom;
@@ -522,6 +554,15 @@ export default function ChatStage({
         <div className="pointer-events-auto flex-1 min-w-0 flex items-center justify-end gap-1.5">
           <button
             type="button"
+            onClick={onOpenHistory}
+            title="聊天记录：搜索与导出"
+            aria-label="聊天记录：搜索与导出"
+            className="w-8 h-8 rounded-full bg-[var(--surface-card)]/90 border border-[var(--border-hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_2px_8px_rgba(0,0,0,0.24)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-card-hover)] hover:border-[var(--border-strong)] active:scale-[0.96] transition-interactive focus-ring cursor-pointer shrink-0"
+          >
+            <LineIcon name="search" size={14} />
+          </button>
+          <button
+            type="button"
             onClick={handleShare}
             className={`h-8 px-3 rounded-full border shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_2px_8px_rgba(0,0,0,0.24)] text-[11.5px] font-medium tracking-[-0.008em] active:scale-[0.97] transition-interactive focus-ring cursor-pointer whitespace-nowrap shrink-0 ${
               sharedToast
@@ -664,6 +705,22 @@ export default function ChatStage({
             )
           ) : (
             <div ref={chatListRef} className="space-y-4 pt-3">
+              {olderState !== "none" && (
+                <div className="flex justify-center">
+                  <button
+                    type="button"
+                    disabled={olderState === "loading"}
+                    onClick={() => void onLoadOlder()}
+                    className="h-8 px-3 rounded-full text-[11.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-interactive focus-ring cursor-pointer disabled:cursor-default"
+                  >
+                    {olderState === "loading"
+                      ? "正在加载…"
+                      : olderState === "error"
+                        ? "没加载出来，点这里重试"
+                        : "加载更早的消息"}
+                  </button>
+                </div>
+              )}
               <ChatMessageList
                 messages={messages}
                 persona={persona}
@@ -840,7 +897,13 @@ export default function ChatStage({
         mentionAllCount={activeGroup ? groupMembers.length : undefined}
         value={input}
         onChange={onChangeInput}
-        onSend={onSend}
+        onSend={(options) => {
+          // 翻着旧消息时发言：先回到底部，才看得到自己刚发的和对方的回复
+          const el = scrollRef.current;
+          if (el) el.scrollTop = el.scrollHeight;
+          isNearBottomRef.current = true;
+          onSend(options);
+        }}
         onStop={onStopStreaming}
         externalImage={droppedImage}
         onClearExternalImage={() => setDroppedImage(null)}
