@@ -14,6 +14,7 @@ import {
   collectRoundOpeners,
   buildGroupTranscriptForSpeaker,
   GROUP_MAX_BOT_CHAIN,
+  TRANSCRIPT_WINDOW,
   pickReactor,
   pickSpeakers,
   stripEchoedOpener,
@@ -33,6 +34,7 @@ import {
 import { messagePreviewText } from '@/lib/chat/preview';
 import { TurnStoppedError } from '@/lib/chat/turn-stop';
 import { QUICK_REACTIONS } from '@/lib/group/ambient-lines';
+import { buildRecallDirective, recallEpisodes, worthRecalling } from '@/lib/persona/episodic-recall';
 import { evolveTurnEmotion } from '@/lib/emotion/turn';
 import { resolveLlmConfig } from '@/lib/llm/client';
 import { getPresenceState } from '@/lib/persona/daily-rhythm';
@@ -363,6 +365,10 @@ export async function executeGroupTurn(
   let turnsDone = 0;
   let degradedNotified = false;
 
+  // 你提到以前的事：只翻这个群自己的记录，单聊里的私事不带进来
+  const recallDirective =
+    canCallUpstream && !req.kickoff ? await buildGroupRecall(group.id, triggerText, quotedId, nowForPresence) : '';
+
   const stopped = () => Boolean(req.signal?.aborted);
   while (queue.length > 0 && turnsDone < maxTurns && !stopped()) {
     const item = queue.shift()!;
@@ -383,6 +389,8 @@ export async function executeGroupTurn(
       triggerText: item.replyTo?.text || triggerText,
       triggerSpeakerName: item.replyTo?.name || triggerSpeakerName,
       thisRoundIds: newMessages.map((m) => m.id),
+      // 接群友的话时不带：那是在回应群友，不是在答你的问题
+      extraDirective: item.isReaction ? undefined : recallDirective,
       onMedia: (cards) => {
         memberMedia = cards;
       },
@@ -496,6 +504,23 @@ export async function executeGroupTurn(
   const last = newMessages[newMessages.length - 1];
   onEvent?.({ type: 'done', message: last, messages: newMessages });
   return newMessages;
+}
+
+/** 从群聊完整记录里找相关往事；翻不了就当没有，不影响回复 */
+async function buildGroupRecall(groupId: string, query: string, quotedId: string | undefined, now: Date): Promise<string> {
+  if (!worthRecalling(query, quotedId)) return '';
+  try {
+    const all = (await storageRepo.getFullGroupConversation(groupId)).filter((m) => !m.systemTip);
+    return buildRecallDirective(
+      recallEpisodes(all, query, { skipLast: TRANSCRIPT_WINDOW, now, quotedId }),
+      '群友',
+      now,
+      USER_LABEL
+    );
+  } catch (err) {
+    console.warn(`[recall] 群 ${groupId} 的往事没翻成：`, err);
+    return '';
+  }
 }
 
 /** 消息已逐条存过，这里只更新群的最后一条与开场状态 */

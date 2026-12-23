@@ -25,7 +25,7 @@ export type RandomFn = () => number;
 
 export const GROUP_MAX_SPEAKERS = 3;
 export const GROUP_MAX_BOT_CHAIN = 2;
-const TRANSCRIPT_WINDOW = 30;
+export const TRANSCRIPT_WINDOW = 30;
 
 const EVERYONE_REGEX = /(大家|你们|各位|所有人|全体|都来|一起|每个人|谁)/;
 const GROUP_INTENT_REGEX =
