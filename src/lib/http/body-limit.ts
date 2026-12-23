@@ -19,10 +19,10 @@ export class InvalidJsonBodyError extends Error {
 }
 
 /**
- * Reads a Request body as UTF-8 text while enforcing a hard byte limit.
+ * Reads a Request body as raw bytes while enforcing a hard byte limit.
  * Checks Content-Length first and also counts streamed bytes to prevent bypasses.
  */
-export async function readTextWithLimit(request: Request, maxBytes: number): Promise<string> {
+export async function readBytesWithLimit(request: Request, maxBytes: number): Promise<Uint8Array> {
   const contentLength = request.headers.get('content-length');
   if (contentLength) {
     const declared = Number(contentLength);
@@ -32,11 +32,11 @@ export async function readTextWithLimit(request: Request, maxBytes: number): Pro
   }
 
   if (!request.body) {
-    const text = await request.text();
-    if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.byteLength > maxBytes) {
       throw new BodyTooLargeError(maxBytes);
     }
-    return text;
+    return bytes;
   }
 
   const reader = request.body.getReader();
@@ -73,7 +73,12 @@ export async function readTextWithLimit(request: Request, maxBytes: number): Pro
     merged.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder('utf-8').decode(merged);
+  return merged;
+}
+
+/** Same limit, decoded as UTF-8 text. */
+export async function readTextWithLimit(request: Request, maxBytes: number): Promise<string> {
+  return new TextDecoder('utf-8').decode(await readBytesWithLimit(request, maxBytes));
 }
 
 /**

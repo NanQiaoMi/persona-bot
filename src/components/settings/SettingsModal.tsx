@@ -6,6 +6,7 @@ import {
   LOCAL_GATEWAY_BASE_URL,
   LOCAL_IMAGE_MODELS,
 } from "@/lib/grok/models";
+import BackupPanel from "./BackupPanel";
 import MediaCleanupPanel from "./MediaCleanupPanel";
 import { inferProvider } from "@/lib/settings/endpoint";
 import { RuntimeSettings, SearchResultItem } from "@/lib/storage/types";
@@ -713,6 +714,11 @@ export default function SettingsModal({
           <div className="space-y-2">
             <h4 className="font-semibold text-[var(--text-primary)]">4. 图片占用与清理</h4>
             <MediaCleanupPanel />
+          </div>
+
+          <div className="space-y-2">
+            <h4 className="font-semibold text-[var(--text-primary)]">5. 备份与恢复</h4>
+            <BackupPanel />
           </div>
 
           {statusMsg && (

@@ -137,3 +137,8 @@ export function getInflight(key: string, now = Date.now()): InflightInfo | null 
 export function isInflight(key: string, now = Date.now()): boolean {
   return Boolean(getInflight(key, now));
 }
+
+/** 此刻有没有任何聊天在生成（整体恢复数据前要先等它们写完） */
+export function hasAnyInflight(now = Date.now()): boolean {
+  return [...registry().keys()].some((key) => isInflight(key, now));
+}

@@ -64,7 +64,8 @@ export function resolveDataRoot(): string {
   const override = process.env.PERSONABOT_DATA_ROOT?.trim();
   return override
     ? path.resolve(/*turbopackIgnore: true*/ override)
-    : /*turbopackIgnore: true*/ process.cwd();
+    : // 写成 globalThis.process：直接写 process.cwd() 会被构建工具推算成整个项目目录，把无关文件算进产物
+      globalThis.process.cwd();
 }
 
 const EXES_DIR = path.join(/*turbopackIgnore: true*/ resolveDataRoot(), 'exes');
@@ -422,6 +423,21 @@ export class UnifiedStorageRepository {
     }
   }
 
+  private withLocks<T>(keys: string[], fn: () => Promise<T>): Promise<T> {
+    return keys.reduceRight<() => Promise<T>>((next, key) => () => this.withLock(key, next), fn)();
+  }
+
+  /** 独占一个角色的全部数据文件（整目录删除、替换、备份时用）。回调里不要再调用会加锁的方法 */
+  withPersonaExclusive<T>(slug: string, fn: () => Promise<T>): Promise<T> {
+    const kinds = ['persona', 'conv', 'moments', 'assets', 'world', 'memory-state', 'daily-life'];
+    return this.withLocks(kinds.map((kind) => `${kind}:${sanitizeSlug(slug)}`), fn);
+  }
+
+  /** 独占一个群的全部数据文件 */
+  withGroupExclusive<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    return this.withLocks([`group-conv:${sanitizeSlug(id)}`, `group:${sanitizeSlug(id)}`], fn);
+  }
+
   /**
    * 原子地读取 → 修改 → 保存角色。mutator 返回 null 表示不保存。
    */
@@ -762,21 +778,10 @@ export class UnifiedStorageRepository {
     if (!(await fileExists(dir))) {
       return false;
     }
-    // 串联持有该角色全部写入锁并重试 ENOTEMPTY：避免后台记忆/世界/场景资产异步写入撞上 rm
-    const lockKeys = [
-      `persona:${safeSlug}`,
-      `conv:${safeSlug}`,
-      `moments:${safeSlug}`,
-      `assets:${safeSlug}`,
-      `world:${safeSlug}`,
-      `memory-state:${safeSlug}`,
-      `daily-life:${safeSlug}`,
-    ];
-    const runWithAllLocks = lockKeys.reduceRight<() => Promise<void>>(
-      (next, key) => () => this.withLock(key, next),
-      () => fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 })
+    // 持有全部写入锁并重试 ENOTEMPTY：避免后台记忆/世界/场景资产异步写入撞上 rm
+    await this.withPersonaExclusive(safeSlug, () =>
+      fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 })
     );
-    await runWithAllLocks();
     // 角色没了，也从所在的群里移出去（否则群标题人数、@ 列表还算着 TA）
     try {
       const groups = await this.listGroups();
