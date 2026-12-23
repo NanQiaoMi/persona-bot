@@ -21,6 +21,8 @@ import {
 } from '@/lib/grok/search-digest';
 import { getMascotConfigForPersona } from '@/components/workspace/mascot-palette';
 import { runPostTurnPipeline } from '@/lib/persona/evolution';
+import { PROMPT_WINDOW } from '@/lib/persona/conversation-summary';
+import { buildRecallDirective, recallEpisodes, worthRecalling } from '@/lib/persona/episodic-recall';
 import { retrieveRelevantMemories } from '@/lib/persona/memory-retrieval';
 import { scoreReply, toMessageStyleMetrics } from '@/lib/persona/eval/scorer';
 import { fingerprintFromPersonaMd } from '@/lib/persona/fingerprint';
@@ -939,7 +941,7 @@ async function fetchBufferedUpstreamLLM(
   }
 
   const headers = buildLlmHeaders(apiKey);
-  const upstreamMessages = await buildUpstreamMessages(messages.slice(-16));
+  const upstreamMessages = await buildUpstreamMessages(messages.slice(-PROMPT_WINDOW));
   if (signal?.aborted) {
     throw createAbortError();
   }
@@ -1122,6 +1124,23 @@ export function scopeHistoryToChannel<T extends { role: string; content: string 
   let trailingStart = messages.length;
   while (trailingStart > 0 && messages[trailingStart - 1].role === 'user') trailingStart -= 1;
   return messages.filter((m, i) => i >= trailingStart || known.has(`${m.role}|${norm(m.content)}`));
+}
+
+/** 从单聊完整记录里找相关往事；翻不了就当没有，不影响回复 */
+async function buildChannelRecall(
+  persona: Pick<PersonaRecord, 'slug' | 'name'>,
+  query: string,
+  options: { windowSize: number; quotedId?: string; now: Date }
+): Promise<string> {
+  if (!worthRecalling(query, options.quotedId)) return '';
+  try {
+    const all = await storageRepo.getFullConversation(persona.slug);
+    const result = recallEpisodes(all, query, { skipLast: options.windowSize, now: options.now, quotedId: options.quotedId });
+    return buildRecallDirective(result, persona.name, options.now);
+  } catch (err) {
+    console.warn(`[recall] ${persona.slug} 的往事没翻成：`, err);
+    return '';
+  }
 }
 
 export async function executeGrokChatTurn(
@@ -1389,10 +1408,20 @@ export async function executeGrokChatTurn(
       intimacy: newIntimacy,
     },
   });
+  // 往事：只翻这个角色自己的单聊。群聊由群聊编排去翻群里的记录，@ 来帮忙的角色不翻别人的
+  const recallDirective =
+    canCallUpstream && ownsChannel && !req.skipPersistence
+      ? await buildChannelRecall(channelPersona, lastUserText, {
+          windowSize: Math.min(PROMPT_WINDOW, req.messages.length),
+          quotedId: trailingUserTurns.findLast((m) => m.quote)?.quote?.id,
+          now: presenceNow,
+        })
+      : '';
   const systemPrompt = [
     baseSystemPrompt,
     presence ? buildPresenceDirective(presence) : '',
     memoryDirectives,
+    recallDirective,
     worldDirective,
     repetitionDirective,
     req.extraSystemPrompt || '',
