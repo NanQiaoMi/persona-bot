@@ -195,6 +195,7 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
     handleSend,
     handleQuickSend,
     handleClearHistory,
+handleRestoreHistory,
     handleRegenerate,
   } = useSendMessage(channel, {
     input,
@@ -420,9 +421,8 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
             (!activeGroupId || messages[messages.length - 1].role === "user")
               ? () => {
                   setStreamNotice(null);
-                  const lastIdx = messages.length - 1;
-                  if (messages[lastIdx]?.role === "assistant" && !activeGroupIdRef.current) {
-                    void handleRegenerate(lastIdx);
+                  if (messages[messages.length - 1]?.role === "assistant" && !activeGroupIdRef.current) {
+                    void handleRegenerate();
                   } else {
                     // 断线时后台可能已经写完并存下回复：带上标记，换掉它而不是再多一条
                     void runStreamRequest(messages, activeMode, { regenerate: true });
@@ -526,6 +526,9 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
           key={activeGroup ? activeGroup.id : displayPersona.slug}
           target={activeGroup ? { groupId: activeGroup.id } : { slug: displayPersona.slug }}
           title={activeGroup ? activeGroup.name : displayPersona.name}
+          onRestore={(id) =>
+            handleRestoreHistory({ slug: activeSlug, groupId: activeGroup?.id }, id)
+          }
           onClose={() => setShowHistory(false)}
         />
       )}

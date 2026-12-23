@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { PERSONA_MODES } from "@/lib/grok/persona-modes";
-import { PersonaMode, PersonaSummary } from "@/lib/storage/types";
+import { MessageQuote, PersonaMode, PersonaSummary } from "@/lib/storage/types";
 import BlobMascot, { getMascotConfigForPersona } from "./BlobMascot";
 import LineIcon from "./LineIcon";
 
@@ -32,6 +32,9 @@ interface GrokComposerProps {
   personas?: PersonaSummary[];
   /** 群聊里传群成员人数：@ 列表最上面多一项「@所有人」，选了之后群里每个 Bot 都回 */
   mentionAllCount?: number;
+  /** 正在引用的那句 */
+  quote?: MessageQuote | null;
+  onClearQuote?: () => void;
 }
 
 /** 「@所有人」在候选列表里的占位项 */
@@ -58,6 +61,8 @@ export default function GrokComposer({
   accentColor = "#18a999",
   personas = [],
   mentionAllCount,
+  quote,
+  onClearQuote,
 }: GrokComposerProps) {
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [isRecording, setIsRecording] = useState(false);
@@ -82,6 +87,11 @@ export default function GrokComposer({
   useEffect(() => {
     textInputRef.current?.focus();
   }, [personaName]);
+
+  // 点了「引用回复」就可以直接打字
+  useEffect(() => {
+    if (quote) textInputRef.current?.focus();
+  }, [quote]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -528,6 +538,23 @@ export default function GrokComposer({
           </div>
         )}
 
+        {quote && (
+          <div className="mb-2 flex items-center gap-2 rounded-[14px] border border-[var(--border-hairline,var(--border-subtle))] bg-[var(--surface-card,var(--bg-composer))] py-1 pl-3 pr-1 text-[12px] text-[var(--text-secondary)] animate-fade-in">
+            <span className="min-w-0 flex-1 truncate">
+              引用 <span className="font-medium text-[var(--text-primary)]">{quote.name}</span>：{quote.text}
+            </span>
+            <button
+              type="button"
+              aria-label="取消引用"
+              title="取消引用（Esc）"
+              onClick={onClearQuote}
+              className="w-7 h-7 pointer-coarse:w-10 pointer-coarse:h-10 shrink-0 rounded-full inline-flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-interactive focus-ring cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
         {/* Floating "@" Bot Mention Picker (Grok Bot Style) */}
         {showMentionMenu && (
           <div className="absolute bottom-full left-10 mb-2.5 w-72 rounded-[16px] border border-[var(--border-hairline,var(--border-subtle))] surface-popover bg-[var(--surface-popover,var(--bg-elevated))] backdrop-blur-2xl shadow-[var(--popover-shadow,0_16px_40px_rgba(0,0,0,0.16))] p-1.5 z-40 animate-popover-in">
@@ -636,6 +663,11 @@ export default function GrokComposer({
             onPaste={handlePasteImage}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return;
+              if (e.key === "Escape" && quote && !showMentionMenu) {
+                e.preventDefault();
+                onClearQuote?.();
+                return;
+              }
               if (showMentionMenu) {
                 if (e.key === "ArrowDown") {
                   e.preventDefault();

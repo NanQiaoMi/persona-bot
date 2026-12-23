@@ -43,6 +43,30 @@ describe('群聊一轮编排（离线兜底）', () => {
     expect(after?.lastMessage).toBeTruthy();
   });
 
+  it('引用某个成员的话、没点名时，由 TA 先接，引用一起存下来', async () => {
+    const [a, b] = await pickTwoMembers();
+    for (const quotedBot of [a, b]) {
+      const group = await storageRepo.createGroup({ name: '引用群', memberSlugs: [a.slug, b.slug] });
+      const said = {
+        id: 'said-1',
+        role: 'assistant' as const,
+        content: '周六去外滩',
+        timestamp: '2026-11-25T11:00:00.000Z',
+        fromBot: { slug: quotedBot.slug, name: quotedBot.name },
+      };
+      await storageRepo.appendGroupMessages(group.id, [said]);
+      const quote = { id: said.id, name: quotedBot.name, text: said.content };
+      const produced = await executeGroupTurn({
+        groupId: group.id,
+        now: new Date(2026, 10, 25, 20, 0),
+        userText: '几点？',
+        userTurns: [{ content: '几点？', quote }],
+      });
+      expect(produced[0].quote).toEqual(quote);
+      expect(produced[1].fromBot?.slug).toBe(quotedBot.slug);
+    }
+  });
+
   it('用户点名某个成员时，TA 第一个开口；单聊记录不受影响', async () => {
     const [a, b] = await pickTwoMembers();
     const group = await storageRepo.createGroup({

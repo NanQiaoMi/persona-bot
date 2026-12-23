@@ -13,12 +13,20 @@ export interface ConfirmOptions {
 
 export type ToastKind = 'success' | 'error';
 
+/** 提示里的一个操作，例如「撤回」 */
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface FeedbackState {
   confirm: (ConfirmOptions & { id: number }) | null;
-  toast: { id: number; text: string; kind: ToastKind } | null;
+  toast: { id: number; text: string; kind: ToastKind; action?: ToastAction } | null;
 }
 
 export const TOAST_DURATION_MS = 2600;
+/** 带操作的提示多留一会儿，来得及点 */
+export const TOAST_ACTION_DURATION_MS = 10_000;
 export const EMPTY_FEEDBACK: FeedbackState = { confirm: null, toast: null };
 
 let state: FeedbackState = EMPTY_FEEDBACK;
@@ -58,11 +66,14 @@ export function settleConfirm(ok: boolean): void {
   resolve?.(ok);
 }
 
-export function showToast(text: string, kind: ToastKind = 'success'): void {
+export function dismissToast(): void {
   if (toastTimer) clearTimeout(toastTimer);
-  setState({ toast: { id: nextId++, text, kind } });
-  toastTimer = setTimeout(() => {
-    toastTimer = null;
-    setState({ toast: null });
-  }, TOAST_DURATION_MS);
+  toastTimer = null;
+  setState({ toast: null });
+}
+
+export function showToast(text: string, kind: ToastKind = 'success', action?: ToastAction): void {
+  if (toastTimer) clearTimeout(toastTimer);
+  setState({ toast: { id: nextId++, text, kind, action } });
+  toastTimer = setTimeout(dismissToast, action ? TOAST_ACTION_DURATION_MS : TOAST_DURATION_MS);
 }

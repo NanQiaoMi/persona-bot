@@ -1,11 +1,12 @@
 "use client";
 
 import type { StreamingState } from "@/lib/chat/stream-state";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OlderState } from "./hooks/useOlderMessages";
 import LineIcon from "./LineIcon";
 import {
   ConversationMessage,
+  MessageQuote,
   PersonaMode,
   PersonaRecord,
   GroupChat,
@@ -20,6 +21,8 @@ import ChatMessageList, { type LightboxMedia } from "./ChatMessageList";
 import { GrokMessageBody } from "./chat-message-body";
 import { useStableCallback } from "@/lib/hooks/use-stable-callback";
 import { buildConversationStarters } from "@/lib/persona/starters";
+import { regenerableReplyId } from "@/lib/chat/last-turn";
+import { quoteOf, SELF_QUOTE_NAME } from "@/lib/chat/quote";
 import { computeRunTargetWidth } from "@/lib/chat/bubble-runs";
 
 interface ChatStageProps {
@@ -34,6 +37,7 @@ interface ChatStageProps {
     requestPhoto?: boolean;
     requestSticker?: boolean;
     mentionedSlug?: string;
+    quote?: MessageQuote;
   }) => void;
   onQuickSend: (text: string, options?: { deepSearch?: boolean }) => void;
   /** 照片 / 表情包没发出来时手动重试（群聊消息传 groupMsg 以便用发图成员的形象） */
@@ -42,7 +46,7 @@ interface ChatStageProps {
   onClearHistory: () => void;
   onStopStreaming?: () => void;
   onQuickCorrect: (msgIndex: number, reason: string) => Promise<void>;
-  onRegenerate: (msgIndex: number, overrideMode?: PersonaMode) => void;
+  onRegenerate: (overrideMode?: PersonaMode) => void;
   /** 更早的消息：none = 已经到头 */
   olderState: OlderState;
   onLoadOlder: () => Promise<void>;
@@ -126,6 +130,7 @@ export default function ChatStage({
   onClearHistory,
   onStopStreaming,
   onQuickCorrect,
+  onRegenerate,
   olderState,
   onLoadOlder,
   onOpenHistory,
@@ -172,6 +177,20 @@ export default function ChatStage({
   const stableOpenGroup = useStableCallback((groupId: string) => onOpenGroup?.(groupId));
   const stableQuickCorrect = useStableCallback((msgIndex: number, reason: string) =>
     onQuickCorrect(msgIndex, reason)
+  );
+  const stableRegenerate = useStableCallback((mode: PersonaMode) => onRegenerate(mode));
+  // 正在引用的那句，跟着聊天走：切到别的聊天就不带过去
+  const quoteChannel = activeGroup ? `group:${activeGroup.id}` : persona?.slug;
+  const [quoting, setQuoting] = useState<{ channel?: string; quote: MessageQuote } | null>(null);
+  const activeQuote = quoting && quoting.channel === quoteChannel ? quoting.quote : null;
+  const stableQuote = useStableCallback((msg: ConversationMessage) => {
+    const speaker = msg.role === "user" ? SELF_QUOTE_NAME : msg.fromBot?.name || persona?.name || "TA";
+    const quote = quoteOf(msg, speaker);
+    if (quote) setQuoting({ channel: quoteChannel, quote });
+  });
+  const regenerableId = useMemo(
+    () => (activeGroup || streaming || backgroundTypingName ? null : regenerableReplyId(messages)),
+    [activeGroup, backgroundTypingName, messages, streaming]
   );
 
   useEffect(() => {
@@ -451,6 +470,7 @@ export default function ChatStage({
                   clearTimeout(confirmClearTimerRef.current);
                 }
                 setConfirmClear(false);
+                setQuoting(null);
                 onClearHistory();
               }}
               className={`h-8 px-3 rounded-full border shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_2px_8px_rgba(0,0,0,0.24)] text-[11.5px] font-medium tracking-[-0.008em] active:scale-[0.97] transition-interactive focus-ring cursor-pointer whitespace-nowrap shrink-0 ${
@@ -458,7 +478,7 @@ export default function ChatStage({
                   ? "bg-rose-500/10 border-rose-500/35 text-rose-500 dark:text-rose-400"
                   : "bg-[var(--surface-card)]/90 border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-card-hover)] hover:border-[var(--border-strong)]"
               }`}
-              title={confirmClear ? "再次点击确认清空当前对话" : "清空当前对话"}
+              title={confirmClear ? "再次点击确认清空，7 天内可以恢复" : "清空当前对话（7 天内可以恢复）"}
             >
               {confirmClear ? "确认清空？" : "新对话"}
             </button>
@@ -555,8 +575,8 @@ export default function ChatStage({
           <button
             type="button"
             onClick={onOpenHistory}
-            title="聊天记录：搜索与导出"
-            aria-label="聊天记录：搜索与导出"
+            title="聊天记录：搜索、导出与恢复"
+            aria-label="聊天记录：搜索、导出与恢复"
             className="w-8 h-8 rounded-full bg-[var(--surface-card)]/90 border border-[var(--border-hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_2px_8px_rgba(0,0,0,0.24)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-card-hover)] hover:border-[var(--border-strong)] active:scale-[0.96] transition-interactive focus-ring cursor-pointer shrink-0"
           >
             <LineIcon name="search" size={14} />
@@ -731,6 +751,10 @@ export default function ChatStage({
                 onRetryMedia={onRetryMedia ? stableRetryMedia : undefined}
                 onOpenGroup={stableOpenGroup}
                 onQuickCorrect={stableQuickCorrect}
+                onQuote={stableQuote}
+                regenerableId={regenerableId}
+                activeMode={activeMode}
+                onRegenerate={stableRegenerate}
                 setLightboxMedia={setLightboxMedia}
               />
 
@@ -902,8 +926,11 @@ export default function ChatStage({
           const el = scrollRef.current;
           if (el) el.scrollTop = el.scrollHeight;
           isNearBottomRef.current = true;
-          onSend(options);
+          onSend({ ...options, quote: activeQuote ?? undefined });
+          setQuoting(null);
         }}
+        quote={activeQuote}
+        onClearQuote={() => setQuoting(null)}
         onStop={onStopStreaming}
         externalImage={droppedImage}
         onClearExternalImage={() => setDroppedImage(null)}

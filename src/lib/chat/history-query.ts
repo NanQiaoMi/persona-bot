@@ -101,7 +101,7 @@ export function historyToMarkdown(all: ConversationMessage[], title: string, tim
       currentDay = label;
       lines.push('', `## ${label}`);
     }
-    const parts = [m.content?.trim()].filter(Boolean) as string[];
+    const parts = [m.quote && `> ${m.quote.name}：${m.quote.text}`, m.content?.trim()].filter(Boolean) as string[];
     if (m.imageUrl) parts.push('[图片]');
     for (const c of m.mediaCards || []) {
       const kind = c.type === 'photo' ? '照片' : c.type === 'sticker' ? '表情包' : '语音';

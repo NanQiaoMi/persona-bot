@@ -9,16 +9,16 @@ export interface PendingBurstSnapshot {
   messages: ConversationMessage[];
 }
 
+/** 发给 /api/chat/stream 的单条消息：只带服务端需要的字段 */
+export function toRequestMessage(m: ConversationMessage) {
+  return { role: m.role, content: m.content, imageUrl: m.imageUrl, timestamp: m.timestamp, quote: m.quote };
+}
+
 export function buildStreamRequestBody(snapshot: PendingBurstSnapshot) {
   return {
     slug: snapshot.slug,
     groupId: snapshot.groupId || undefined,
-    messages: snapshot.messages.map((m) => ({
-      role: m.role,
-      content: m.content,
-      imageUrl: m.imageUrl,
-      timestamp: m.timestamp,
-    })),
+    messages: snapshot.messages.map(toRequestMessage),
     mode: snapshot.mode,
     thinkMode: snapshot.thinkMode,
     deepSearch: snapshot.deepSearch,
