@@ -8,6 +8,7 @@ import {
 } from "@/lib/grok/models";
 import BackgroundNotifyFields from "./BackgroundNotifyFields";
 import BackupPanel from "./BackupPanel";
+import UsagePanel from "./UsagePanel";
 import MediaCleanupPanel from "./MediaCleanupPanel";
 import { inferProvider } from "@/lib/settings/endpoint";
 import { RuntimeSettings, SearchResultItem } from "@/lib/storage/types";
@@ -727,6 +728,14 @@ export default function SettingsModal({
             <BackgroundNotifyFields
               value={form.backgroundNotify}
               onChange={(backgroundNotify) => setForm((prev) => ({ ...prev, backgroundNotify }))}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <h4 className="font-semibold text-[var(--text-primary)]">7. 用量与后台调用</h4>
+            <UsagePanel
+              limits={form.backgroundLimits}
+              onChange={(backgroundLimits) => setForm((prev) => ({ ...prev, backgroundLimits }))}
             />
           </div>
 

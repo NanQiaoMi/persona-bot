@@ -1,3 +1,4 @@
+import { meterCall } from '@/lib/usage/usage-log';
 import { NextResponse } from 'next/server';
 import { LOCAL_GATEWAY_BASE_URL } from '@/lib/grok/models';
 import {
@@ -120,7 +121,8 @@ export async function POST(request: Request) {
 
       // Some gateways only expose /chat/completions and return 404/405 for /models
       if (modelsRes.status === 404 || modelsRes.status === 405) {
-        const chatRes = await fetch(`${baseUrl}/chat/completions`, {
+        const chatRes = await meterCall({ purpose: 'test', kind: 'text', model: chatModel }, async (report) => {
+          const r = await fetch(`${baseUrl}/chat/completions`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -132,6 +134,9 @@ export async function POST(request: Request) {
             max_tokens: 4,
           }),
           signal: AbortSignal.timeout(6000),
+          });
+          if (!r.ok) report({ failed: true });
+          return r;
         });
 
         if (chatRes.ok) {

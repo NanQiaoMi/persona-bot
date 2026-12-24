@@ -674,7 +674,7 @@ export async function distillPersona(input: DistillInput, options: DistillOption
             { role: 'system', content: system },
             { role: 'user', content: user },
           ],
-          { temperature, timeoutMs, signal }
+          { purpose: 'distill', temperature, timeoutMs, signal }
         );
       } catch (error) {
         throwIfAborted(signal);

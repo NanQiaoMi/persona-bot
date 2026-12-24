@@ -39,7 +39,7 @@ export async function refineCorrection(
           content: `用户上一句：${input.userInput || '（无）'}\n角色原回复：${input.botResponse || '（无）'}\n用户的反馈：${feedback}`,
         },
       ],
-      { temperature: 0.2, timeoutMs: 15000 }
+      { purpose: 'memory', temperature: 0.2, timeoutMs: 15000 }
     );
     const rule = out.replace(/^[-*\s「“"]+|[」”"\s]+$/g, '').split('\n')[0].trim();
     if (rule.length >= 4 && rule.length <= 120) return { rule, refined: true };

@@ -166,6 +166,7 @@ async function doRunMediaJob(t: MediaJobTarget, opts: { manual?: boolean; now?: 
       : persona?.profile.referenceImageUrl;
 
     const mediaRes = await generatePersonaMedia({
+      purpose: 'photo',
       kind: mediaType,
       caption: captionText,
       personaName: persona?.name || visualSlug,

@@ -1,3 +1,5 @@
+import type { UsagePurpose } from '@/lib/usage/types';
+import { meterCall, type CallMeta } from '@/lib/usage/usage-log';
 import { fs, path } from '@/lib/node-io';
 import { ensureThumbnail } from '@/lib/media/thumbnails';
 import {
@@ -257,6 +259,9 @@ export async function saveGeneratedMediaBuffer(
 }
 
 export interface GenerateMediaParams {
+  /** 用在哪里，记进用量统计 */
+  purpose: UsagePurpose;
+  background?: boolean;
   kind: 'photo' | 'sticker';
   caption: string;
   personaName: string;
@@ -352,7 +357,10 @@ function buildAuthHeaders(apiKey?: string): Record<string, string> {
   return headers;
 }
 
-async function runImageEdit(params: {
+type ImageUsage = Pick<CallMeta, 'purpose' | 'background'>;
+
+async function requestImageEdit(params: {
+  usage: ImageUsage;
   editsEndpoint: string;
   authHeaders: Record<string, string>;
   model: string;
@@ -401,7 +409,8 @@ async function runImageEdit(params: {
   return { status: editRes.status };
 }
 
-async function runTextToImage(params: {
+async function requestTextToImage(params: {
+  usage: ImageUsage;
   endpoint: string;
   authHeaders: Record<string, string>;
   model: string;
@@ -469,6 +478,20 @@ async function runTextToImage(params: {
   }
 }
 
+const runImageEdit: typeof requestImageEdit = (params) =>
+  meterCall({ ...params.usage, kind: 'image', model: params.model }, async (report) => {
+    const res = await requestImageEdit(params);
+    if (!res.result?.imageUrl) report({ failed: true });
+    return res;
+  });
+
+const runTextToImage: typeof requestTextToImage = (params) =>
+  meterCall({ ...params.usage, kind: 'image', model: params.model }, async (report) => {
+    const res = await requestTextToImage(params);
+    if (!res.imageUrl) report({ failed: true });
+    return res;
+  });
+
 /**
  * 调用 OpenAI 兼容接口生成图片或表情包：若存在人物参考图，优先走 `/images/edits` 保持人物一致性，失败自动回退 `/images/generations`
  */
@@ -502,6 +525,7 @@ export async function generatePersonaMedia(
         params.sceneAnchor
       );
       const editAttempt = await runImageEdit({
+        usage: { purpose: params.purpose, background: params.background },
         editsEndpoint,
         authHeaders,
         model,
@@ -520,6 +544,7 @@ export async function generatePersonaMedia(
   }
 
   return runTextToImage({
+    usage: { purpose: params.purpose, background: params.background },
     endpoint,
     authHeaders,
     model,
@@ -563,6 +588,7 @@ export async function generateStandardReferencePortrait(
     );
     try {
       const editAttempt = await runImageEdit({
+        usage: { purpose: 'appearance' },
         editsEndpoint,
         authHeaders,
         model,
@@ -616,6 +642,7 @@ export async function generateStandardReferencePortrait(
     false
   );
   return runTextToImage({
+    usage: { purpose: 'appearance' },
     endpoint,
     authHeaders,
     model,

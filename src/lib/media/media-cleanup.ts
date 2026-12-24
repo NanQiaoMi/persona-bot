@@ -2,6 +2,7 @@ import { fs, path } from '@/lib/node-io';
 import { backupWorkDir, purgeExpiredBackupData } from '@/lib/backup/backup';
 import { GENERATED_MEDIA_DIR } from '@/lib/grok/image-generator';
 import { SAFE_MEDIA_FILENAME_RE, ensureThumbnail, thumbnailPathFor } from '@/lib/media/thumbnails';
+import { purgeOldUsage } from '@/lib/usage/usage-log';
 import { resolveDataRoot, storageRepo } from '@/lib/storage/repository';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -206,7 +207,7 @@ export async function sweepMediaTrash(
 
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 
-/** 清理媒体回收目录、清空满 7 天的聊天，以及恢复备份时换下的旧数据。服务启动一分钟后跑一次，之后每小时一次；电脑关着时错过的，下次启动会补上 */
+/** 清理媒体回收目录、清空满 7 天的聊天，恢复备份时换下的旧数据，以及过期的用量日志。服务启动一分钟后跑一次，之后每小时一次；电脑关着时错过的，下次启动会补上 */
 export function startMediaTrashSweeper(): void {
   const store = globalThis as { __personabotMediaSweeper?: boolean };
   if (store.__personabotMediaSweeper) return;
@@ -223,6 +224,8 @@ export function startMediaTrashSweeper(): void {
         if (purged) console.info(`[backup] 彻底删除 ${purged} 份满 7 天的恢复前旧数据`);
       })
       .catch((err) => console.warn('[backup] 本次清理已跳过：', err))
+      .then(() => purgeOldUsage())
+      .catch((err) => console.warn('[usage] 本次清理已跳过：', err))
       .then(() => sweepMediaTrash())
       .then(({ restored, deleted }) => {
         if (restored.length || deleted.length) {

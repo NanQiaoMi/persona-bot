@@ -101,6 +101,7 @@ export async function summarizeWithLlm(
   ].join('\n');
 
   const raw = await chatCompletion(config, [{ role: 'user', content: prompt }], {
+    purpose: 'summary',
     temperature: 0.3,
     timeoutMs: 25000,
   });

@@ -239,7 +239,7 @@ async function main() {
         llm,
         // 本地网关会缓存完全相同的请求；不加编号的话，重复作答拿到的是同一条旧回复
         [{ role: 'system', content: `${systemPrompt}\n\n（会话编号 ${attemptId}，与聊天内容无关）` }, ...userMessages],
-        { temperature: mode === 'fun' ? 0.9 : mode === 'analytical' ? 0.5 : 0.78, timeoutMs: 60000 }
+        { purpose: 'test', temperature: mode === 'fun' ? 0.9 : mode === 'analytical' ? 0.5 : 0.78, timeoutMs: 60000 }
       );
       const parsedReply = parseStructuredModelOutput(raw, '');
       if (parsedReply.bursts.length === 0) throw new Error('模型没有返回正文');

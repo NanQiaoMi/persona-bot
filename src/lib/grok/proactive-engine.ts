@@ -277,7 +277,7 @@ export async function generateProactiveMessage(
         ...recent.map((m) => ({ role: m.role, content: m.content })),
         { role: 'user', content: buildProactiveInstruction(req, situation, allowed) },
       ],
-      { temperature: 0.85, timeoutMs: 20000 }
+      { purpose: 'proactive', temperature: 0.85, timeoutMs: 20000 }
     );
     if (!raw.trim()) return offline;
     const parsed = parseStructuredModelOutput(raw);

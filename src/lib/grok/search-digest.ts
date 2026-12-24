@@ -168,7 +168,7 @@ export async function buildSearchDigest(
         { role: 'system', content: DIGEST_SYSTEM_PROMPT },
         { role: 'user', content: buildDigestPrompt(searchResp, userMessage) },
       ],
-      { temperature: 0.3, timeoutMs: options.timeoutMs ?? 20_000 }
+      { purpose: 'search', temperature: 0.3, timeoutMs: options.timeoutMs ?? 20_000 }
     );
     const digest = normalizeModelDigest(
       parseJsonFromLlmOutput<RawDigest>(raw),

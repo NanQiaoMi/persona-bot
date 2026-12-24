@@ -123,7 +123,7 @@ export async function inferSceneDescriptionFromImage(params: {
             ],
           },
         ],
-        { temperature: 0.25, timeoutMs: 25000 }
+        { purpose: 'world', temperature: 0.25, timeoutMs: 25000 }
       );
       const cleaned = cleanAppearanceText(raw).slice(0, 120);
       if (cleaned.length >= 8) {
@@ -273,6 +273,7 @@ export async function generateSceneAsset(
     settings.imageModel || process.env.IMAGE_MODEL || 'gpt-image-2.6';
 
   const mediaRes = await generatePersonaMedia({
+    purpose: 'world',
     kind: 'photo',
     caption,
     personaName: `${persona.name}的场景`,

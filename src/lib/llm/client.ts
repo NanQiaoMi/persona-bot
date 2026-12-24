@@ -1,5 +1,7 @@
 import { LOCAL_GATEWAY_BASE_URL } from '@/lib/grok/models';
 import { RuntimeSettings } from '@/lib/storage/types';
+import type { UsagePurpose } from '@/lib/usage/types';
+import { meterCall } from '@/lib/usage/usage-log';
 
 /**
  * 统一 LLM 客户端：对话、蒸馏、自进化、主动追问共用同一套 baseUrl / key / model 解析与「能否调用上游」判定，
@@ -64,13 +66,29 @@ export function buildLlmHeaders(apiKey: string): Record<string, string> {
   return headers;
 }
 
+/** 消息里的文字部分，用来估算用量；图片不计 */
+export function messagesText(messages: Array<{ content: ChatMessage['content'] }>): string {
+  return messages
+    .flatMap((m) => (typeof m.content === 'string' ? [m.content] : m.content.map((p) => (p.type === 'text' ? p.text : ''))))
+    .join('\n');
+}
+
 /**
  * 非流式对话补全，返回 message.content（失败抛错，由调用方决定兜底）
  */
 export async function chatCompletion(
   config: LlmConfig,
   messages: ChatMessage[],
-  options: { temperature?: number; timeoutMs?: number; maxTokens?: number; signal?: AbortSignal } = {}
+  options: {
+    /** 用在哪里，记进用量统计 */
+    purpose: UsagePurpose;
+    /** 自动在后台发起，不是用户操作的 */
+    background?: boolean;
+    temperature?: number;
+    timeoutMs?: number;
+    maxTokens?: number;
+    signal?: AbortSignal;
+  }
 ): Promise<string> {
   const payload: Record<string, unknown> = {
     model: config.model,
@@ -81,18 +99,24 @@ export async function chatCompletion(
   if (typeof options.maxTokens === 'number' && options.maxTokens > 0) {
     payload.max_tokens = options.maxTokens;
   }
-  const res = await fetch(config.endpoint, {
-    method: 'POST',
-    headers: buildLlmHeaders(config.apiKey),
-    body: JSON.stringify(payload),
-    signal: options.signal
-      ? AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs ?? 30000)])
-      : AbortSignal.timeout(options.timeoutMs ?? 30000),
+  const meta = { purpose: options.purpose, kind: 'text' as const, model: config.model, background: options.background };
+  return meterCall(meta, async (report) => {
+    report({ inputText: messagesText(messages) });
+    const res = await fetch(config.endpoint, {
+      method: 'POST',
+      headers: buildLlmHeaders(config.apiKey),
+      body: JSON.stringify(payload),
+      signal: options.signal
+        ? AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs ?? 30000)])
+        : AbortSignal.timeout(options.timeoutMs ?? 30000),
+    });
+    if (!res.ok) throw new Error(`LLM HTTP ${res.status}`);
+    const json = await res.json();
+    const content = json?.choices?.[0]?.message?.content;
+    const text = typeof content === 'string' ? content : '';
+    report({ outputText: text, usage: json?.usage });
+    return text;
   });
-  if (!res.ok) throw new Error(`LLM HTTP ${res.status}`);
-  const json = await res.json();
-  const content = json?.choices?.[0]?.message?.content;
-  return typeof content === 'string' ? content : '';
 }
 
 /**

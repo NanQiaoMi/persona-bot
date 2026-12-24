@@ -1,3 +1,4 @@
+import { meterCall } from '@/lib/usage/usage-log';
 import { RuntimeSettings, SearchResultItem } from '@/lib/storage/types';
 import { chatCompletion, resolveLlmConfig } from '@/lib/llm/client';
 
@@ -84,7 +85,7 @@ export async function decideAutoSearch(
         { role: 'system', content: SEARCH_INTENT_SYSTEM_PROMPT },
         { role: 'user', content: userMessage.trim().slice(0, 300) },
       ],
-      { temperature: 0, timeoutMs: options.timeoutMs ?? 8_000 }
+      { purpose: 'search', temperature: 0, timeoutMs: options.timeoutMs ?? 8_000 }
     );
     const answer = raw.trim().toLowerCase();
     const search = /^(yes|是|需要)/.test(answer);
@@ -339,7 +340,9 @@ export async function performDeepSearch(
 
   if (settings?.searchProvider === 'gateway') {
     try {
-      const { results, answer } = await searchWithGateway(rawInput, settings, options?.signal);
+      const { results, answer } = await meterCall({ purpose: 'search', kind: 'search', model: 'gateway' }, () =>
+        searchWithGateway(rawInput, settings, options?.signal)
+      );
       if (results.length > 0) {
         return {
           query: rawInput.trim().slice(0, 80),
@@ -359,7 +362,9 @@ export async function performDeepSearch(
 
   if ((settings?.searchProvider === 'tavily' || (!settings?.searchProvider && tavilyKey)) && tavilyKey) {
     try {
-      const results = await searchWithTavily(query, tavilyKey);
+      const results = await meterCall({ purpose: 'search', kind: 'search', model: 'tavily' }, () =>
+        searchWithTavily(query, tavilyKey)
+      );
       if (results.length > 0) {
         return { query, provider: 'tavily', results, timestamp: new Date().toISOString() };
       }
@@ -370,7 +375,9 @@ export async function performDeepSearch(
 
   if ((settings?.searchProvider === 'serper' || (!settings?.searchProvider && serperKey)) && serperKey) {
     try {
-      const results = await searchWithSerper(query, serperKey);
+      const results = await meterCall({ purpose: 'search', kind: 'search', model: 'serper' }, () =>
+        searchWithSerper(query, serperKey)
+      );
       if (results.length > 0) {
         return { query, provider: 'serper', results, timestamp: new Date().toISOString() };
       }

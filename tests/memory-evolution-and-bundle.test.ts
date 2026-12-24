@@ -243,6 +243,7 @@ describe('Memory Evolution, Learned Habits, Snapshot Rollback & Soul Bundle', ()
     expect(refPrompt).toContain('中分黑长直');
 
     const res = await generatePersonaMedia({
+      purpose: 'photo',
       kind: 'photo',
       caption: '夜晚街头路灯下随手拍',
       personaName: 'mi mi',

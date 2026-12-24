@@ -1,3 +1,4 @@
+import type { BackgroundLimits } from '@/lib/usage/types';
 import type { AboutMe } from '@/lib/persona/about-me';
 import type { BackgroundNotifySettings } from '@/lib/proactive/background-notify';
 import type { PersonaSpec, TemperamentArchetype } from '@/lib/persona/spec';
@@ -343,6 +344,8 @@ export interface RuntimeSettings {
   theme: 'dark' | 'light';
   /** 后台提醒；没设置过就是关闭 */
   backgroundNotify?: BackgroundNotifySettings;
+  /** 后台任务的开关与每日上限；没设置过就是都开、不限 */
+  backgroundLimits?: BackgroundLimits;
   /** 「关于我」；只经 /api/about-me 读写，设置接口不返回也不接受 */
   aboutMe?: AboutMe;
 }

@@ -139,7 +139,7 @@ export async function inferAppearanceAnchorFromImage(params: {
             ],
           },
         ],
-        { temperature: 0.25, timeoutMs: 30000 }
+        { purpose: 'appearance', temperature: 0.25, timeoutMs: 30000 }
       );
       const cleaned = cleanAppearanceText(raw).slice(0, 120).trim();
       if (cleaned.length >= 8) {
@@ -165,7 +165,7 @@ export async function inferAppearanceAnchorFromImage(params: {
             content: `请根据角色「${params.personaName}」（性格标签：${params.personaStyle || '自然日常'}；设定摘要：${(params.personaMd || '').slice(0, 300)}）生成 1 句简明固定的外貌与画风锚点（年龄感、发型、五官气质、常穿风格与摄影画风），不要前缀和引号。`,
           },
         ],
-        { temperature: 0.4, timeoutMs: 20000 }
+        { purpose: 'appearance', temperature: 0.4, timeoutMs: 20000 }
       );
       const cleaned = cleanAppearanceText(raw).slice(0, 120).trim();
       if (cleaned.length >= 8) {

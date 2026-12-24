@@ -39,7 +39,7 @@ const LOCAL_ONLY_RE = /^(corpus\.json|history-cleared-\d+)$/;
 
 const SETTING_FIELDS = [
   'llmProvider', 'llmBaseUrl', 'llmModel', 'imageModel', 'enableAutoSticker', 'enableAutoPhoto', 'searchProvider',
-  'searchGatewayUrl', 'defaultThinkMode', 'defaultDeepSearch', 'autoVoicePlayback', 'theme', 'backgroundNotify', 'aboutMe',
+  'searchGatewayUrl', 'defaultThinkMode', 'defaultDeepSearch', 'autoVoicePlayback', 'theme', 'backgroundNotify', 'aboutMe', 'backgroundLimits',
 ] as const satisfies ReadonlyArray<keyof RuntimeSettings>;
 
 type UnitKind = 'persona' | 'group' | 'media' | 'settings';

@@ -215,6 +215,7 @@ describe('Grok Brain, Modes, DeepSearch, Proactive Engine & Pure-TS Distiller', 
     expect(LOCAL_IMAGE_MODELS).toContain('gpt-image-2.6');
 
     const offlineRes = await generatePersonaMedia({
+      purpose: 'photo',
       kind: 'sticker',
       caption: '开心比耶',
       personaName: '艾拉 Ella',

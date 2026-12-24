@@ -1,3 +1,4 @@
+import { meterCall } from '@/lib/usage/usage-log';
 import { throwIfStopped } from '@/lib/chat/turn-stop';
 import { evolveTurnEmotion } from '@/lib/emotion/turn';
 import {
@@ -74,7 +75,8 @@ import {
   keptReplyNotice,
   type DegradedReason,
 } from '@/lib/llm/upstream-error';
-import { buildLlmHeaders, resolveLlmConfig, type ChatMessageContentPart } from '@/lib/llm/client';
+import { buildLlmHeaders,
+  messagesText, resolveLlmConfig, type ChatMessageContentPart } from '@/lib/llm/client';
 import { withQuoteContext } from '@/lib/chat/quote';
 import { PromptAssembler } from '@/lib/prompt-assembler';
 import { storageRepo } from '@/lib/storage/repository';
@@ -935,6 +937,7 @@ async function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> 
 }
 
 async function fetchBufferedUpstreamLLM(
+  report: (r: { inputText?: string; outputText?: string; usage?: unknown }) => void,
   endpoint: string,
   apiKey: string,
   model: string,
@@ -959,6 +962,7 @@ async function fetchBufferedUpstreamLLM(
     ? AbortSignal.any([signal, AbortSignal.timeout(60000)])
     : AbortSignal.timeout(60000);
 
+  report({ inputText: `${systemPrompt}\n${messagesText(upstreamMessages)}` });
   const reqStart = Date.now();
   const res = await fetch(endpoint, {
     method: 'POST',
@@ -990,6 +994,7 @@ async function fetchBufferedUpstreamLLM(
       typeof messageObj.reasoning_content === 'string'
         ? messageObj.reasoning_content
         : '';
+    report({ outputText: reasoningContent + rawContent, usage: json.usage });
     return {
       rawOutput: rawContent,
       reasoningContent,
@@ -1041,6 +1046,7 @@ async function fetchBufferedUpstreamLLM(
 
         try {
           const json = JSON.parse(payloadStr);
+          if (json.usage) report({ usage: json.usage });
           const delta = json.choices?.[0]?.delta;
           if (!delta) continue;
 
@@ -1063,6 +1069,7 @@ async function fetchBufferedUpstreamLLM(
     }
   } finally {
     signal?.removeEventListener('abort', onAbort);
+    report({ outputText: nativeReasoning + rawContent });
   }
 
   const finalThoughtDuration = Math.max(
@@ -1495,7 +1502,8 @@ export async function executeGrokChatTurn(
         }
       }
       try {
-        const buffered = await fetchBufferedUpstreamLLM(
+        const buffered = await meterCall({ purpose: req.skipPersistence ? 'group' : 'chat', kind: 'text', model }, (report) => fetchBufferedUpstreamLLM(
+          report,
           endpoint,
           apiKey,
           model,
@@ -1518,7 +1526,7 @@ export async function executeGrokChatTurn(
               }
             : undefined,
           req.signal
-        );
+        ));
 
         rawModelOutput = buffered.rawOutput;
         nativeReasoning = buffered.reasoningContent;
