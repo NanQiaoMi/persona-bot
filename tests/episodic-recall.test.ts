@@ -204,7 +204,8 @@ describe('接进单聊与群聊（隔离数据目录，模拟模型）', { timeo
       executeGroupTurn({ groupId: group.id, userTurns: [{ content: userText }], now: new Date(2026, 11, 23, 20), reactionChance: 0 });
 
     await ask('还记得周年聚会定在哪吗');
-    expect(prompts().at(-1)).toContain('周年聚会定在青岛');
+    // 另一位可能随机接群友的话，那次请求本来就不带往事，所以不能只看最后一次
+    expect(prompts().some((p) => p.includes('周年聚会定在青岛'))).toBe(true);
     const before = prompts().length;
     await ask('还记得我家猫叫什么吗');
     const groupPrompts = prompts().slice(before);
