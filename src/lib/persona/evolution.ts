@@ -5,6 +5,7 @@ import {
 } from '@/lib/persona/auto-memory';
 import { analyzeUserChatStyle } from '@/lib/persona/style-loop';
 import { evaluateLastTurn } from '@/lib/persona/feedback-signals';
+import { buildForgottenHint, isForgotten } from '@/lib/persona/memory-items';
 import {
   addMemoryWithRetention,
   archiveExpiredSchedules,
@@ -303,7 +304,7 @@ export async function consolidatePersonaEvolution(
 
 已有记忆摘要：
 ${persona.memoriesMd.slice(-600)}
-
+${buildForgottenHint(persona.spec?.forgotten)}
 最近纠偏记录：
 ${correctionsText || '无'}
 
@@ -436,15 +437,16 @@ ${transcript}`;
   let rejectedRules: Array<{ text: string; reason: string }> = [];
   const saved = await storageRepo.updatePersona(slug, async (fresh) => {
     const pruned = (() => {
-      const r = archiveExpiredSchedules(fresh.memoriesMd);
+      const r = archiveExpiredSchedules(fresh.memoriesMd, new Date(), fresh.spec?.memoryStats);
       return { prunedCount: r.archivedCount, memoriesMd: r.memoriesMd };
     })();
     let nextMemoriesMd = pruned.memoriesMd;
     const freshSpec = ensurePersonaSpec(fresh.personaMd, fresh.spec);
     let memoryStats = freshSpec.memoryStats || {};
+    const { forgotten } = freshSpec;
     const addedMemories: string[] = [];
     for (const mem of candidateMemories) {
-      const merged = addMemoryWithRetention(nextMemoriesMd, mem, memoryStats);
+      const merged = addMemoryWithRetention(nextMemoriesMd, mem, memoryStats, { forgotten });
       if (merged.updated) {
         nextMemoriesMd = merged.memoriesMd;
         memoryStats = merged.stats;
@@ -455,7 +457,7 @@ ${transcript}`;
     // 新学到的习惯 / 风格规则先经过护栏与冲突消解，再以「试用」状态进入 Prompt
     const source = usedLLM ? 'llm' : 'heuristic';
     const admitted = admitCandidates({ ...freshSpec, memoryStats }, [
-      ...candidateHabits.map((text) => ({ kind: 'habit' as const, text, source: source as 'llm' | 'heuristic' })),
+      ...candidateHabits.filter((text) => !isForgotten(text, forgotten)).map((text) => ({ kind: 'habit' as const, text, source: source as 'llm' | 'heuristic' })),
       ...candidateStyleRules.map((text) => ({ kind: 'style' as const, text, source: source as 'llm' | 'heuristic' })),
     ]);
     const learnedMerge = { spec: admitted.spec };
@@ -501,7 +503,14 @@ ${transcript}`;
     // 4) 沉淀按角色隔离的「TA 眼中的你」认知档案
     const impressionMerge = mergeUserImpression(
       learnedMerge.spec.userImpression,
-      candidateUserImpression
+      candidateUserImpression && {
+        ...candidateUserImpression,
+        summary: isForgotten(String(candidateUserImpression.summary ?? ''), forgotten) ? undefined : candidateUserImpression.summary,
+        observedHabits: (Array.isArray(candidateUserImpression.observedHabits)
+          ? candidateUserImpression.observedHabits
+          : []
+        ).filter((h) => !isForgotten(String(h), forgotten)),
+      }
     );
     if (impressionMerge.updated) {
       learnedMerge.spec = {

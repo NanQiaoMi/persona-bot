@@ -1,6 +1,7 @@
 import { textSimilarity } from '@/lib/persona/learned';
+import { isForgotten } from '@/lib/persona/memory-items';
 import { memoryBody } from '@/lib/persona/memory-retrieval';
-import { MemoryStat } from '@/lib/persona/spec';
+import type { ForgottenMemory, MemoryStat } from '@/lib/persona/spec';
 
 /**
  * 记忆生命周期：按「重要度 + 新近度 + 被想起次数」淘汰（取代先进先出），
@@ -86,10 +87,11 @@ export function addMemoryWithRetention(
   memoriesMd: string,
   fact: string,
   stats: Record<string, MemoryStat> = {},
-  options: { dateLabel?: string; now?: number; cap?: number } = {}
+  options: { dateLabel?: string; now?: number; cap?: number; forgotten?: ForgottenMemory[] } = {}
 ): { updated: boolean; memoriesMd: string; stats: Record<string, MemoryStat>; evicted: string[] } {
   const normalizedFact = fact.trim();
   if (!normalizedFact) return { updated: false, memoriesMd, stats, evicted: [] };
+  if (isForgotten(normalizedFact, options.forgotten)) return { updated: false, memoriesMd, stats, evicted: [] };
   const dateLabel = options.dateLabel ?? new Date().toLocaleDateString('zh-CN');
   const cap = options.cap ?? AUTO_MEMORY_CAP;
   const nextStats = { ...stats };
@@ -113,6 +115,7 @@ export function addMemoryWithRetention(
       importance: Math.min(1, (old?.importance ?? baseImportance(entry)) + 0.1),
       recallCount: old?.recallCount ?? 0,
       lastRecalledAt: old?.lastRecalledAt,
+      ...(old?.pinned ? { pinned: true } : {}),
     };
   }
   lines.push(entry);
@@ -122,8 +125,8 @@ export function addMemoryWithRetention(
     const now = options.now ?? Date.now();
     const ranked = lines
       .map((l, idx) => ({ l, idx, score: retentionScore(l, nextStats[memoryKey(l)], now) }))
-      // 刚写入的这条永远不被立刻淘汰
-      .filter((r) => r.l !== entry)
+      // 刚写入的和标为重要的不淘汰
+      .filter((r) => r.l !== entry && !nextStats[memoryKey(r.l)]?.pinned)
       .sort((a, b) => a.score - b.score || a.idx - b.idx);
     const dropCount = lines.length - cap;
     const drop = new Set(ranked.slice(0, dropCount).map((r) => r.l));
@@ -150,7 +153,8 @@ export function addMemoryWithRetention(
  */
 export function archiveExpiredSchedules(
   memoriesMd: string,
-  now = new Date()
+  now = new Date(),
+  stats: Record<string, MemoryStat> = {}
 ): { archivedCount: number; memoriesMd: string } {
   const sevenDays = 7 * 86_400_000;
   const md = memoriesMd || '';
@@ -159,7 +163,7 @@ export function archiveExpiredSchedules(
   const kept = allLines.filter((line) => {
     const t = lineDate(line);
     const isOneOff = /近期日程/.test(line) && /(?:明天|后天|大后天|今晚|今早|待会|这周末)/.test(line);
-    if (t !== undefined && isOneOff && now.getTime() - t > sevenDays) {
+    if (t !== undefined && isOneOff && now.getTime() - t > sevenDays && !stats[memoryKey(line)]?.pinned) {
       expired.push(line.trim());
       return false;
     }
@@ -185,6 +189,7 @@ export function recordRecall(
     const key = memoryKey(line);
     const prev = next[key];
     next[key] = {
+      ...prev,
       importance: prev?.importance ?? baseImportance(line),
       recallCount: (prev?.recallCount ?? 0) + 1,
       lastRecalledAt: nowIso,

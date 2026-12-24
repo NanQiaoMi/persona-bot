@@ -1,5 +1,7 @@
 import crypto from 'crypto';
 import { fs, path } from '@/lib/node-io';
+import { dropForgottenLines } from '@/lib/persona/memory-items';
+import { memoryKey } from '@/lib/persona/memory-lifecycle';
 import { decryptSecret, encryptSecret } from '@/lib/auth/crypto';
 import { listDamagedFiles, type DamagedFile } from '@/lib/storage/damaged-files';
 import { messagePreviewText } from '@/lib/chat/preview';
@@ -280,6 +282,13 @@ async function writeFileAtomic(
 /** 主文件里保留的最近条数；更早的在归档里，不会丢 */
 const RECENT_CHAT_LIMIT = 200;
 const RECENT_GROUP_LIMIT = 300;
+function withoutForgotten(spec: PersonaSpec | undefined): PersonaSpec | undefined {
+  if (!spec?.forgotten) return spec;
+  const rest = { ...spec };
+  delete rest.forgotten;
+  return rest;
+}
+
 /** 灵魂包里聊天记录的体积上限：整包要能再导入（导入接口上限 25MB） */
 const BUNDLE_CHAT_MAX_BYTES = 20 * 1024 * 1024;
 
@@ -808,6 +817,12 @@ export class UnifiedStorageRepository {
     await this.withPersonaExclusive(safeSlug, () =>
       fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 })
     );
+    // 收回「关于我」的授权，以后同名的新角色不能自动看到
+    if ((await this.getSettings()).aboutMe?.sharedWith.includes(safeSlug)) {
+      await this.saveSettings(({ aboutMe }) =>
+        aboutMe ? { aboutMe: { ...aboutMe, sharedWith: aboutMe.sharedWith.filter((s) => s !== safeSlug) } } : {}
+      );
+    }
     // 角色没了，也从所在的群里移出去（否则群标题人数、@ 列表还算着 TA）
     try {
       const groups = await this.listGroups();
@@ -1217,10 +1232,15 @@ export class UnifiedStorageRepository {
         'manual'
       );
 
+      const memoriesMd = dropForgottenLines(snap.memoriesMd, persona.spec?.forgotten);
+      const restored = new Set(memoriesMd.split('\n').map(memoryKey));
+      const forgotten = persona.spec?.forgotten?.filter((f) => !restored.has(memoryKey(f.text)));
+
       return {
         ...persona,
         personaMd: snap.personaMd,
-        memoriesMd: snap.memoriesMd,
+        // 你删掉的记忆不跟着旧版本回来；改过的恢复成旧说法
+        memoriesMd,
         aiProfileMd: snap.aiProfileMd ?? persona.aiProfileMd,
         profile: snap.profile || persona.profile,
         corrections: Array.isArray(snap.corrections)
@@ -1230,7 +1250,7 @@ export class UnifiedStorageRepository {
           typeof snap.intimacy === 'number' ? snap.intimacy : persona.intimacy,
         emotionState: snap.emotionState || persona.emotionState,
         // 旧快照没有 spec 时由 ensurePersonaSpec 从快照的 persona.md 推导
-        spec: snap.spec,
+        spec: { ...ensurePersonaSpec(snap.personaMd, snap.spec), forgotten },
         updatedAt: new Date().toISOString(),
       };
     });
@@ -1257,10 +1277,15 @@ export class UnifiedStorageRepository {
     return {
       schemaVersion: 1,
       exportedAt: new Date().toISOString(),
-      persona,
+      // 你删掉的记忆不带出去：名单本身和旧版本里的都去掉
+      persona: { ...persona, spec: withoutForgotten(persona.spec) },
       conversations,
       ...(start > 0 ? { omittedOlderMessages: start } : {}),
-      snapshots: snapshots.slice(0, 10),
+      snapshots: snapshots.slice(0, 10).map((snap) => ({
+        ...snap,
+        memoriesMd: dropForgottenLines(snap.memoriesMd, persona.spec?.forgotten),
+        spec: withoutForgotten(snap.spec),
+      })),
     };
   }
 
@@ -1389,7 +1414,7 @@ export class UnifiedStorageRepository {
           ? (incoming.corrections as CorrectionItem[]).slice(-50)
           : existing?.corrections || [],
         spec: isRecord(incoming.spec)
-          ? (incoming.spec as unknown as PersonaSpec)
+          ? { ...(incoming.spec as unknown as PersonaSpec), forgotten: existing?.spec?.forgotten }
           : undefined,
         createdAt:
           existing?.createdAt ||
@@ -1489,12 +1514,14 @@ export class UnifiedStorageRepository {
     };
   }
 
-  async saveSettings(partial: Partial<RuntimeSettings>): Promise<RuntimeSettings> {
+  async saveSettings(
+    change: Partial<RuntimeSettings> | ((current: RuntimeSettings) => Partial<RuntimeSettings>)
+  ): Promise<RuntimeSettings> {
     return this.withLock('settings', async () => {
       const current = await this.getSettings();
       const updated: RuntimeSettings = {
         ...current,
-        ...partial,
+        ...(typeof change === 'function' ? change(current) : change),
       };
       const toPersist: RuntimeSettings = {
         ...updated,

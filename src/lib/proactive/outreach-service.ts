@@ -8,6 +8,7 @@ import { computeIntimacyUpdate } from '@/lib/emotion/turn';
 import { generateProactiveMessage } from '@/lib/grok/proactive-engine';
 import { resolveLlmConfig } from '@/lib/llm/client';
 import { enqueueNewMediaCards } from '@/lib/media/media-jobs';
+import { buildAboutMeDirective } from '@/lib/persona/about-me';
 import { getOrInitDailyLife } from '@/lib/persona/daily-life';
 import { getPresenceState } from '@/lib/persona/daily-rhythm';
 import { getDueTopics, markAskedTopics } from '@/lib/persona/pending-topics';
@@ -145,6 +146,9 @@ async function composeAndSave(
       `对方之前说过「${dueTopics[0].snippet}」（${dueTopics[0].label}），现在应该有结果了，可以借这个由头关心一句`
     );
   }
+
+  const aboutMe = buildAboutMeDirective(settings.aboutMe, persona.slug);
+  if (aboutMe) extraContext.push(aboutMe);
 
   const result = await generateProactiveMessage(
     persona,

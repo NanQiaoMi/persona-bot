@@ -46,6 +46,7 @@ import {
   shouldTriggerDeepCognitivePass,
 } from '@/lib/persona/cognitive-loop';
 import { loadLocalImageAsDataUrl } from '@/lib/persona/appearance-evolution';
+import { buildAboutMeDirective } from '@/lib/persona/about-me';
 import { buildDatesDirective, type CapturedDates } from '@/lib/persona/dates';
 import { captureTurnDates, describeCapture, groupReminderHint } from '@/lib/persona/dates-turn';
 import { buildWorldDirective } from '@/lib/persona/world';
@@ -1330,6 +1331,9 @@ export async function executeGrokChatTurn(
     : '';
   // 世界设定：TA 生活里已收录的地点 / 宠物 / 物品 / 人物，说到时保持一致（群聊里也带上）
   const worldDirective = buildWorldDirective((await storageRepo.getWorld(persona.slug)).entries, lastUserText);
+  // 「关于我」：只在 TA 自己的单聊里、且你打开了才带上。群聊和别人的频道里不带，免得说出来被没授权的角色看到
+  const aboutMeDirective =
+    ownsChannel && !req.skipPersistence ? buildAboutMeDirective(settings.aboutMe, persona.slug) : '';
   const datesDirective = capturedDates
     ? buildDatesDirective(capturedDates, lastUserText, new Date())
     : req.skipPersistence
@@ -1447,6 +1451,7 @@ export async function executeGrokChatTurn(
   const systemPrompt = [
     baseSystemPrompt,
     presence ? buildPresenceDirective(presence) : '',
+    aboutMeDirective,
     memoryDirectives,
     recallDirective,
     datesDirective,

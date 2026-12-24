@@ -61,6 +61,20 @@ export interface MemoryStat {
   importance: number;
   recallCount: number;
   lastRecalledAt?: string;
+  /** 你标为重要：不会被淘汰，放不下时也优先留给 TA 看 */
+  pinned?: boolean;
+}
+
+/** 你删掉或改掉的记忆：自动整理不会再写回来 */
+export interface ForgottenMemory {
+  id: string;
+  text: string;
+  at: string;
+  /** 删除前的原行与所在标题，用来放回去；改掉的没有 */
+  raw?: string;
+  section?: string;
+  stat?: MemoryStat;
+  edited?: boolean;
 }
 
 export type CognitiveStyle =
@@ -170,6 +184,8 @@ export interface PersonaSpec {
   recentQuality?: number[];
   /** 记忆条目的重要度与被想起次数，key 为规范化后的记忆正文 */
   memoryStats?: Record<string, MemoryStat>;
+  /** 不要再记的内容 */
+  forgotten?: ForgottenMemory[];
 }
 
 const LEARNED_SECTION_HEADINGS: Array<{ heading: string; kind: LearnedKind; max: number }> = [
@@ -350,6 +366,9 @@ export function ensurePersonaSpec(personaMd: string, spec?: Partial<PersonaSpec>
       learned: spec.learned.filter((it) => it && typeof it.text === 'string'),
       recentQuality: Array.isArray(spec.recentQuality) ? spec.recentQuality.slice(-12) : undefined,
       memoryStats: spec.memoryStats && typeof spec.memoryStats === 'object' ? spec.memoryStats : undefined,
+      ...(Array.isArray(spec.forgotten)
+        ? { forgotten: spec.forgotten.filter((f) => f && typeof f.id === 'string' && typeof f.text === 'string') }
+        : {}),
     };
   }
   const fp = fingerprintFromPersonaMd(personaMd);

@@ -18,6 +18,7 @@ import {
 import BlobMascot, { getMascotConfigForPersona } from "./BlobMascot";
 import DatesPanel from "./DatesPanel";
 import GrowthLogPanel from "./GrowthLogPanel";
+import MemoriesPanel from "./MemoriesPanel";
 import MomentsFeed from "./MomentsFeed";
 import PersonaTuningPanel from "./PersonaTuningPanel";
 import { IntimacyStageTrack, PadEmotionQuadrant } from "./PersonaVisualCharts";
@@ -49,6 +50,7 @@ interface RightInspectorProps {
   onAddCorrection: (reason: string, category: string) => Promise<void>;
   onTriggerProactive: (hoursIdle?: number) => Promise<void>;
   onRefreshPersona?: () => Promise<void>;
+  onPersonaUpdated: (persona: PersonaRecord) => void;
   isRefiningReference?: boolean;
   refineReferenceNotice?: string | null;
   latestGrowthNotice?: string | null;
@@ -78,6 +80,7 @@ function RightInspector({
   onAddCorrection,
   onTriggerProactive,
   onRefreshPersona,
+  onPersonaUpdated,
   isRefiningReference = false,
   refineReferenceNotice = null,
   latestGrowthNotice = null,
@@ -94,9 +97,6 @@ function RightInspector({
   const [section, setSection] = useState<"activity" | "library">("activity");
   const [libraryTab, setLibraryTab] = useState<LibraryTab>("emotion");
   const [editingPersonaMd, setEditingPersonaMd] = useState<string | null>(null);
-  const [editingMemoriesMd, setEditingMemoriesMd] = useState<string | null>(
-    null
-  );
   const [editingBasic, setEditingBasic] = useState<string | null>(null);
   const [editingAppearance, setEditingAppearance] = useState<string | null>(
     null
@@ -1153,58 +1153,11 @@ function RightInspector({
 
             {libraryTab === "memories" && (
               <div className="space-y-3 min-w-0">
-                <div className="flex items-center justify-between gap-2 px-0.5">
-                  <span className="text-[12px] font-semibold tracking-[-0.01em] text-[var(--text-primary)] truncate">
-                    共同记忆库 (memories.md)
-                  </span>
-                  {editingMemoriesMd === null ? (
-                    <button
-                      type="button"
-                      onClick={() => setEditingMemoriesMd(persona.memoriesMd)}
-                      className="shrink-0 text-[#18a999] text-[11px] font-medium hover:opacity-80 transition-opacity focus-ring rounded cursor-pointer"
-                    >
-                      编辑记忆
-                    </button>
-                  ) : (
-                    <div className="flex gap-2 text-[11px] shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setEditingMemoriesMd(null)}
-                        className="text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-                      >
-                        取消
-                      </button>
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={async () => {
-                          setSaving(true);
-                          await onSavePersonaPatch({
-                            memoriesMd: editingMemoriesMd,
-                          });
-                          setEditingMemoriesMd(null);
-                          setSaving(false);
-                        }}
-                        className="text-[#18a999] font-semibold hover:opacity-80 transition-opacity cursor-pointer"
-                      >
-                        保存
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {editingMemoriesMd !== null ? (
-                  <textarea
-                    value={editingMemoriesMd}
-                    onChange={(e) => setEditingMemoriesMd(e.target.value)}
-                    rows={16}
-                    className="w-full p-3.5 rounded-2xl bg-[var(--surface-card,var(--bg-composer))] border border-[var(--border-strong)] text-xs font-mono leading-relaxed text-[var(--text-primary)] focus:outline-none focus-within-ring transition-surface"
-                  />
-                ) : (
-                  <pre className="p-3.5 rounded-2xl bg-[var(--surface-card,var(--bg-composer))] border border-[var(--border-hairline,var(--border-subtle))] shadow-[var(--active-row-shadow)] whitespace-pre-wrap break-words text-[11.5px] text-[var(--text-secondary)] leading-relaxed font-sans">
-                    {persona.memoriesMd}
-                  </pre>
-                )}
+                <MemoriesPanel
+                  persona={persona}
+                  onPersonaUpdated={onPersonaUpdated}
+                  onSaveAll={(memoriesMd) => onSavePersonaPatch({ memoriesMd })}
+                />
 
                 {/* Local Corpus Append & Management */}
                 <div className="p-3.5 rounded-2xl bg-[var(--surface-card,var(--bg-composer))] border border-[var(--border-hairline,var(--border-subtle))] shadow-[var(--active-row-shadow)] space-y-2.5">
@@ -1327,7 +1280,7 @@ function RightInspector({
                       ✨ 记忆自进化与灵魂备份
                     </span>
                     <span className="shrink-0 text-[10px] text-[var(--text-muted)]">
-                      每 4 轮自省学习
+                      每聊几轮自动整理
                     </span>
                   </div>
 

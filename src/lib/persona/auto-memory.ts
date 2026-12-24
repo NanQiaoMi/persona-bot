@@ -119,7 +119,9 @@ export async function autoPersistTurnMemory(
   await storageRepo.updatePersona(slug, (persona) => {
     const spec = ensurePersonaSpec(persona.personaMd, persona.spec);
     // 按重要度 + 新近度 + 被想起次数淘汰，近义记忆合并为最新表述
-    const merged = addMemoryWithRetention(persona.memoriesMd, fact, spec.memoryStats);
+    const merged = addMemoryWithRetention(persona.memoriesMd, fact, spec.memoryStats, {
+      forgotten: spec.forgotten,
+    });
     if (!merged.updated) return null;
     updated = true;
     return { ...persona, memoriesMd: merged.memoriesMd, spec: { ...spec, memoryStats: merged.stats } };

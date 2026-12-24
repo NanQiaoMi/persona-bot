@@ -143,7 +143,7 @@ export function retrieveRelevantMemories(
     const body = !heading && line.trim() ? memoryBody(line) : '';
     const baseScore = body ? relevanceScore(q, tokenizeForRecall(body)) : 0;
     const stat = body ? options.memoryStats?.[statLookupKey(line)] : undefined;
-    const importance = stat?.importance ?? 0.5;
+    const importance = stat?.pinned ? 1 : (stat?.importance ?? 0.5);
     const recallBonus = stat?.recallCount
       ? Math.min(0.25, Math.log1p(stat.recallCount) * 0.08)
       : 0;
@@ -159,7 +159,7 @@ export function retrieveRelevantMemories(
       heading,
       entry,
       score,
-      budgetRank: score + importance * 0.15,
+      budgetRank: score + importance * 0.15 + (stat?.pinned ? 10 : 0),
     };
   });
 

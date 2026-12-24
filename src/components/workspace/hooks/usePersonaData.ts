@@ -232,6 +232,7 @@ export function usePersonaData(
     activePersona,
     personas,
     displayPersona,
+    storePersona,
     handleSavePersonaPatch,
     handleAddCorrection,
     handleTriggerProactive,
