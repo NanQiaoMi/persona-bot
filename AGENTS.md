@@ -20,6 +20,7 @@ PersonaBot 是一个将**真实聊天记录蒸馏人物灵魂（五层人格 + �
 - `src/lib/storage/` — 统一存储仓储层（本地结构化文件 + 快照回滚与灵魂包导入导出 + 内置标杆角色自动初始化）
 - `src/lib/backup/` — 整体备份与恢复（自带 tar 读写、校验、整目录替换与 7 天内撤回）
 - `src/lib/persona/` — 内置 Grok 标杆角色库、全套重写 Prompt、纯 TS 五阶段蒸馏引擎、性格思维与作息引擎、自动记忆与习惯自进化 (`evolution.ts`)、往事检索 (`episodic-recall.ts`) 与 Prompt 组装器
+- `src/lib/proactive/` — 主动消息：`outreach-service.ts`（随机找你，受概率与次数限制）与 `date-service.ts`（到点提醒、生日，准点且每条只发一次）
 - `src/lib/grok/` — DeepSearch 联网、人格模式修饰器、时间感知主动破冰、SSE 流式编排器
 - `src/lib/emotion/` — PAD 三维情绪状态机、6 原型脾气/4 档关系阶段、时间衰减与好感度引擎
 - `src/lib/parsers/` — 纯 TS 9 格式聊天记录自动识别与解析器（微信留痕/WeChatMsg TXT/CSV、微信单行 TXT、QQ TXT、iMessage TXT、Telegram JSON、通用 JSON、HTML、纯文本「昵称: 内容」）

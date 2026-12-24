@@ -1,5 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import type { StreamNotice } from "../StreamNoticeBar";
+import { DATES_CHANGED } from "@/lib/ui/dates-changed";
+import { showToast } from "@/lib/ui/feedback";
 import { draftKey } from "@/lib/chat/drafts";
 import { needsSettingsFix } from "@/lib/llm/upstream-error";
 import {
@@ -258,6 +260,11 @@ export function useStreamRequest(
                   retryable: true,
                 });
               }
+              continue;
+            }
+            if (payload.type === "dates") {
+              showToast(payload.text);
+              window.dispatchEvent(new Event(DATES_CHANGED));
               continue;
             }
             if (payload.type === "emotion") {

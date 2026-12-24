@@ -10,6 +10,7 @@ import {
   buildSummaryDirective,
   computeNextSummary,
 } from '@/lib/persona/conversation-summary';
+import { markMentioned } from '@/lib/persona/dates';
 import {
   buildPendingTopicDirective,
   extractPendingTopics,
@@ -51,10 +52,20 @@ export async function refreshConversationMemory(params: {
     now,
   });
 
+  // 这轮聊天里已经祝福过的日子，不再单独发一条
+  const dates = await storageRepo.getDates(params.slug);
+  if (markMentioned(dates, params.reply, now).some((d, i) => d !== dates[i])) {
+    await storageRepo.updateDates(params.slug, (cur) => markMentioned(cur, params.reply, now));
+  }
+  // 生日已经记进「日子」的，就不再当成待关心的事重复问
+  const hasBirthday = dates.some((d) => d.kind === 'yearly' && d.title.endsWith('生日'));
+
   return storageRepo.updateMemoryState(params.slug, (state) => {
     let topics = state.pendingTopics || [];
     topics = markAskedTopics(topics, params.reply, now);
-    const incoming = extractPendingTopics(params.userText, now);
+    const incoming = extractPendingTopics(params.userText, now).filter(
+      (t) => !(hasBirthday && t.label === '生日')
+    );
     // 即使这轮没有新事件也跑一遍合并，让过期的事自动清理
     topics = mergePendingTopics(topics, incoming, now);
     return {

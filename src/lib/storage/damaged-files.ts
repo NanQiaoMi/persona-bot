@@ -27,6 +27,7 @@ const KINDS: Record<string, [label: string, effect: string]> = {
   'moments.json': ['朋友圈', '以前的动态可能看不到了'],
   'assets.json': ['场景素材', '保存过的素材可能看不到了'],
   'world.json': ['世界设定', '会随着聊天重新归纳'],
+  'dates.json': ['日子与提醒', '记下的提醒和生日暂时不会响，请重新添加'],
   'daily-life.json': ['今日生活', '会自动重新生成'],
   'corpus.json': ['原始语料', '不影响已有的人设与记忆'],
   'group.json': ['群资料', '这个群可能暂时不显示'],
