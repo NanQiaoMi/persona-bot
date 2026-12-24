@@ -3,8 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import SplashScreen, { shouldShowSplash } from "./SplashScreen";
 import { useStableCallback } from "@/lib/hooks/use-stable-callback";
-import type { PersonaMode } from "@/lib/storage/types";
+import type { ConversationMessage, PersonaMode } from "@/lib/storage/types";
 import HistoryPanel from "./HistoryPanel";
+import FavoritesPanel from "./FavoritesPanel";
+import { useFavorites } from "./hooks/useFavorites";
+import type { FavoriteItem, FavoriteTarget } from "@/lib/chat/favorites";
 import LeftSidebar from "./LeftSidebar";
 import ChatStage from "./ChatStage";
 import StreamNoticeBar from "./StreamNoticeBar";
@@ -211,6 +214,7 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
     handleClearHistory,
 handleRestoreHistory,
     handleRegenerate,
+    handleEditResend,
   } = useSendMessage(channel, {
     input,
     setInput,
@@ -226,13 +230,17 @@ handleRestoreHistory,
     deepSearch,
     loadGroups,
     loadPersonaList,
+    personas,
   });
 
   const [showInspector, setShowInspector] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [restoreRequest, setRestoreRequest] = useState<RestoreRequest | null>(null);
-  const [showHistory, setShowHistory] = useState(false);
+  /** 打开着的聊天记录；focus 是从收藏跳过来要定位的那条 */
+  const [showHistory, setShowHistory] = useState<{ focus?: FavoriteItem } | null>(null);
+  const [showFavorites, setShowFavorites] = useState(false);
+  const { toggleFavorite } = useFavorites(channel, () => setShowFavorites(true));
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
   const [showCreateBot, setShowCreateBot] = useState(false);
@@ -282,6 +290,7 @@ handleRestoreHistory,
   const sidebarCreateGroup = useStableCallback(() => setShowCreateGroup(true));
   const sidebarDeleteGroup = useStableCallback(handleDeleteGroup);
   const sidebarOpenSettings = useStableCallback(() => setShowSettings(true));
+  const sidebarOpenFavorites = useStableCallback(() => setShowFavorites(true));
   const sidebarOpenCommandPalette = useStableCallback(() => setShowCommandPalette(true));
   const sidebarOpenCreateBot = useStableCallback(() => setShowCreateBot(true));
   const sidebarToggleTheme = useStableCallback(handleToggleTheme);
@@ -323,6 +332,16 @@ handleRestoreHistory,
   const inspectorOpenAvatarPicker = useStableCallback(() => setShowAvatarPicker(true));
   const inspectorClose = useStableCallback(() => setShowInspector(false));
 
+  // 从收藏跳过来时用收藏自带的聊天信息：切换还没完成也不会打开成上一个聊天
+  const historyFocus = showHistory?.focus;
+  const historyTarget: FavoriteTarget =
+    historyFocus?.target ?? (activeGroup ? { groupId: activeGroup.id } : { slug: displayPersona?.slug ?? activeSlug });
+  const historyChat = {
+    key: JSON.stringify(historyTarget),
+    target: historyTarget,
+    title: historyFocus?.chatTitle ?? (activeGroup ? activeGroup.name : displayPersona?.name ?? ""),
+  };
+
   return (
     <>
     {showSplash && <SplashScreen ready={Boolean(activePersona)} steps={splashSteps} />}
@@ -351,6 +370,7 @@ handleRestoreHistory,
           onCreateGroup={sidebarCreateGroup}
           onDeleteGroup={sidebarDeleteGroup}
           onOpenSettings={sidebarOpenSettings}
+          onOpenFavorites={sidebarOpenFavorites}
           onOpenCommandPalette={sidebarOpenCommandPalette}
           onOpenCreateBot={sidebarOpenCreateBot}
           theme={theme}
@@ -369,7 +389,7 @@ handleRestoreHistory,
         messages={channel.displayMessages}
         olderState={olderState}
         onLoadOlder={loadOlder}
-        onOpenHistory={() => setShowHistory(true)}
+        onOpenHistory={() => setShowHistory({})}
         streaming={streaming}
         input={input}
         onChangeInput={setInput}
@@ -380,6 +400,9 @@ handleRestoreHistory,
         onClearHistory={handleClearHistory}
         onQuickCorrect={handleQuickCorrect}
         onRegenerate={handleRegenerate}
+        sendPending={pendingBurst}
+        onEditResend={handleEditResend}
+        onToggleFavorite={toggleFavorite}
         onRelayToMaster={activeGroup ? undefined : handleRelayToMaster}
         onSelectPersona={handleSelectPersona}
         activeGroup={activeGroup}
@@ -539,13 +562,33 @@ handleRestoreHistory,
 
       {showHistory && displayPersona && (
         <HistoryPanel
-          key={activeGroup ? activeGroup.id : displayPersona.slug}
-          target={activeGroup ? { groupId: activeGroup.id } : { slug: displayPersona.slug }}
-          title={activeGroup ? activeGroup.name : displayPersona.name}
-          onRestore={(id) =>
-            handleRestoreHistory({ slug: activeSlug, groupId: activeGroup?.id }, id)
-          }
-          onClose={() => setShowHistory(false)}
+          key={`${historyChat.key}-${showHistory.focus?.id ?? ""}`}
+          target={historyChat.target}
+          title={historyChat.title}
+          initialFocusId={showHistory.focus?.id}
+          onRestore={(id) => handleRestoreHistory({ slug: activeSlug, ...historyChat.target }, id)}
+          onClose={() => setShowHistory(null)}
+        />
+      )}
+      {showFavorites && (
+        <FavoritesPanel
+          onOpen={(item) => {
+            setShowFavorites(false);
+            // 先切到那个聊天，看完关掉就停在原处的聊天里
+            if ("groupId" in item.target) {
+              if (activeGroupId !== item.target.groupId) sidebarSelectGroup(item.target.groupId);
+            } else if (activeGroupId || activeSlug !== item.target.slug) {
+              sidebarSelectPersona(item.target.slug);
+            }
+            setShowHistory({ focus: item });
+          }}
+          onRemoved={(item) => {
+            const clear = (list: ConversationMessage[]) =>
+              list.map((m) => (m.id === item.id ? { ...m, favoritedAt: undefined } : m));
+            channel.setMessages(clear);
+            channel.setOlderMessages((prev) => prev && { ...prev, messages: clear(prev.messages) });
+          }}
+          onClose={() => setShowFavorites(false)}
         />
       )}
       <CommandPalette
@@ -557,6 +600,7 @@ handleRestoreHistory,
         onChangeMode={(m) => setActiveMode(m)}
         onToggleTheme={handleToggleTheme}
         onOpenSettings={() => setShowSettings(true)}
+        onOpenFavorites={() => setShowFavorites(true)}
         onOpenCreateBot={() => setShowCreateBot(true)}
       />
 

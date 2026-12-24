@@ -1,5 +1,6 @@
-import { keptReplyNotice } from '@/lib/llm/upstream-error';
+import { keptEditNotice, keptReplyNotice } from '@/lib/llm/upstream-error';
 import { withQuoteContext } from '@/lib/chat/quote';
+import { EditNotAppliedError, findEditedMessage } from '@/lib/chat/edit-turn';
 import {
   ChatTurnRequest,
   executeGrokChatTurn,
@@ -73,7 +74,10 @@ export async function executeMasterBotTurn(
   // 重试：这句话（内容和时间都相同）已经存过，就不再存一遍，新回复写入时换掉旧的
   const stored = await storageRepo.getConversation('master-bot', 0);
   const lastStoredUser = stored.findLast((m) => m.role === 'user');
+  // 改了重发：新回复写入时才换掉原话和旧回复
+  const original = req.editOf ? findEditedMessage(stored, req.editOf) : undefined;
   const isRetry =
+    !original &&
     Boolean(lastUserMsgObj.timestamp) &&
     lastStoredUser?.timestamp === lastUserMsgObj.timestamp &&
     lastStoredUser?.content === lastUserText;
@@ -81,7 +85,21 @@ export async function executeMasterBotTurn(
   const saveTurn = (userRecord: ConversationMessage, reply: ConversationMessage) =>
     isRetry
       ? storageRepo.replaceReplies('master-bot', oldReplies.map((m) => m.id), [reply])
-      : storageRepo.appendMessages('master-bot', [userRecord, reply]);
+      : original
+        ? storageRepo.replaceTurn(
+            'master-bot',
+            { userId: original.id, replyIds: repliesToReplace(stored).map((m) => m.id) },
+            [
+              {
+                ...userRecord,
+                imageUrl: original.imageUrl,
+                quote: original.quote,
+                ...(original.favoritedAt ? { favoritedAt: original.favoritedAt } : {}),
+              },
+              reply,
+            ]
+          )
+        : storageRepo.appendMessages('master-bot', [userRecord, reply]);
   const resendExisting = (reply: ConversationMessage) => {
     onEvent?.({ type: 'message_part', message: reply, index: 0, total: 1, hasMore: false });
     onEvent?.({ type: 'done', message: reply, messages: [reply] });
@@ -254,7 +272,7 @@ export async function executeMasterBotTurn(
 
   if (req.signal?.aborted) {
     // 你点了「停止」：只留下你说的话，不写半截汇总
-    if (!isRetry) {
+    if (!isRetry && !original) {
       await storageRepo.appendMessages('master-bot', [
         {
           id: `msg_${startMs}_user`,
@@ -272,6 +290,10 @@ export async function executeMasterBotTurn(
 
   // 重试时一个助手都没连上模型：保留原来的汇总，不拿离线话术换掉它
   const previousSummary = oldReplies.find((m) => m.interBotReports?.length);
+
+  if (original && liveCount === 0 && degraded) {
+    throw new EditNotAppliedError(degraded.reason, keptEditNotice(degraded.message));
+  }
 
   // 一个助手都没连上模型：说清楚原因，否则看起来像什么都没发生
   if (liveCount === 0 && degraded) {

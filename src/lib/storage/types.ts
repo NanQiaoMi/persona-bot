@@ -270,6 +270,8 @@ export interface ConversationMessage {
   ambient?: 'idle' | 'catchup';
   /** 角色自己主动发来的消息（不是回复你）；catchup 表示「你不在时」发的，reminder 是你让 TA 到点提醒的 */
   proactive?: 'tick' | 'catchup' | 'reminder';
+  /** 你收藏这条消息的时间；存在消息自己身上，清空、恢复、归档和备份都跟着走 */
+  favoritedAt?: string;
 }
 
 export interface MessageQuote {

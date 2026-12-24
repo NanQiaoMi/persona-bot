@@ -11,6 +11,8 @@ import QuoteLine from "./QuoteLine";
 interface HistoryPanelProps {
   target: { slug: string } | { groupId: string };
   title: string;
+  /** 打开时直接定位到这条（从收藏跳过来） */
+  initialFocusId?: string;
   /** 恢复一份清空过的聊天，成功返回 true */
   onRestore: (clearedId: string) => Promise<boolean>;
   onClose: () => void;
@@ -35,6 +37,23 @@ function formatAt(iso: string): string {
   });
 }
 
+const OPEN_FAILED = "这条消息打不开，可能已被删除";
+
+async function fetchPage(
+  targetParams: string,
+  mode: "before" | "after" | "around",
+  id: string,
+  limit: number
+): Promise<HistoryPage> {
+  const params = new URLSearchParams(targetParams);
+  params.set(mode, id);
+  params.set("limit", String(limit));
+  const res = await fetch(`/api/history?${params}`, { cache: "no-store" });
+  const data = await res.json();
+  if (!data?.success) throw new Error("load failed");
+  return data as HistoryPage;
+}
+
 /** 命中的词加底色 */
 function Highlight({ text, terms }: { text: string; terms: string[] }) {
   if (terms.length === 0) return <>{text}</>;
@@ -55,7 +74,7 @@ function Highlight({ text, terms }: { text: string; terms: string[] }) {
 }
 
 /** 聊天记录：在完整记录里按关键词 / 日期查找，看前后文，导出 */
-export default function HistoryPanel({ target, title, onRestore, onClose }: HistoryPanelProps) {
+export default function HistoryPanel({ target, title, initialFocusId, onRestore, onClose }: HistoryPanelProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const focusRowRef = useRef<HTMLDivElement>(null);
@@ -133,24 +152,29 @@ export default function HistoryPanel({ target, title, onRestore, onClose }: Hist
     };
   }, [query, day, targetParams]);
 
-  const fetchPage = async (mode: "before" | "after" | "around", id: string, limit: number) => {
-    const params = new URLSearchParams(targetParams);
-    params.set(mode, id);
-    params.set("limit", String(limit));
-    const res = await fetch(`/api/history?${params}`, { cache: "no-store" });
-    const data = await res.json();
-    if (!data?.success) throw new Error("load failed");
-    return data as HistoryPage;
-  };
-
   const openContext = async (id: string) => {
     try {
-      setContext({ ...(await fetchPage("around", id, 15)), focusId: id });
+      setContext({ ...(await fetchPage(targetParams, "around", id, 15)), focusId: id });
       setError(null);
     } catch {
-      setError("这条消息打不开，可能已被删除");
+      setError(OPEN_FAILED);
     }
   };
+
+  useEffect(() => {
+    if (!initialFocusId) return;
+    let ignore = false;
+    fetchPage(targetParams, "around", initialFocusId, 15)
+      .then((page) => {
+        if (!ignore) setContext({ ...page, focusId: initialFocusId });
+      })
+      .catch(() => {
+        if (!ignore) setError(OPEN_FAILED);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [initialFocusId, targetParams]);
 
   const extend = async (mode: "before" | "after") => {
     if (!context || loadingMore) return;
@@ -158,7 +182,7 @@ export default function HistoryPanel({ target, title, onRestore, onClose }: Hist
     const edge = mode === "before" ? list[0] : list[list.length - 1];
     setLoadingMore(true);
     try {
-      const page = await fetchPage(mode, edge.id, 30);
+      const page = await fetchPage(targetParams, mode, edge.id, 30);
       setContext((prev) => {
         if (!prev || prev.focusId !== focusId) return prev;
         return mode === "before"
@@ -198,6 +222,7 @@ export default function HistoryPanel({ target, title, onRestore, onClose }: Hist
         <div className="flex items-baseline gap-2 text-[11px] text-[var(--text-muted)]">
           <span className="font-semibold text-[var(--text-secondary)]">{speakerName(m, title)}</span>
           <span className="tabular-nums">{formatAt(m.timestamp)}</span>
+          {m.favoritedAt && <span className="text-[var(--accent-teal)]">已收藏</span>}
         </div>
         {m.quote && <QuoteLine quote={m.quote} className="mt-1 border-[var(--border-strong)] text-[var(--text-muted)]" />}
         <p className="mt-0.5 text-[13.5px] leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap break-words">

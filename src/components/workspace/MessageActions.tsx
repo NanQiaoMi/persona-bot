@@ -43,11 +43,11 @@ function ActionButton({
   );
 }
 
-function Icon({ d }: { d: string }) {
+function Icon({ d, filled }: { d: string; filled?: boolean }) {
   return (
     <svg
       viewBox="0 0 24 24"
-      fill="none"
+      fill={filled ? "currentColor" : "none"}
       stroke="currentColor"
       strokeWidth="1.9"
       strokeLinecap="round"
@@ -70,8 +70,19 @@ interface MessageActionsProps {
   correcting?: boolean;
   onRegenerate?: () => void;
   regenerating?: boolean;
+  /** 改了重发：只有你说的最后一句有 */
+  onEdit?: () => void;
+  editing?: boolean;
+  favorited?: boolean;
+  onToggleFavorite?: () => void;
+  /** 没有气泡可以点的消息（只有图片）：触屏上一直显示 */
+  touchVisible?: boolean;
+  /** 收藏标记靠哪边：贴着气泡的那边 */
+  markSide?: "left" | "right";
   className?: string;
 }
+
+const STAR = "M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8z";
 
 /** 气泡旁的操作：鼠标悬停、键盘聚焦或触屏点一下气泡时出现。外层需要有 group/msg */
 export default function MessageActions({
@@ -82,6 +93,12 @@ export default function MessageActions({
   correcting,
   onRegenerate,
   regenerating,
+  onEdit,
+  editing,
+  favorited = false,
+  onToggleFavorite,
+  touchVisible = false,
+  markSide = "left",
   className = "",
 }: MessageActionsProps) {
   const [copied, setCopied] = useState(false);
@@ -97,13 +114,29 @@ export default function MessageActions({
   };
 
   return (
-    <div
-      className={`inline-flex items-center gap-0.5 p-0.5 rounded-full bg-[var(--surface-card)]/90 backdrop-blur-md border border-[var(--border-hairline)] shadow-[0_1px_4px_rgba(0,0,0,0.04)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.28)] transition-all duration-150 shrink-0 mb-0.5 ${
-        open
-          ? "opacity-100"
-          : "max-sm:hidden opacity-0 translate-y-0.5 pointer-events-none group-hover/msg:opacity-100 group-hover/msg:translate-y-0 group-hover/msg:pointer-events-auto focus-within:opacity-100 focus-within:translate-y-0 focus-within:pointer-events-auto"
-      } ${className}`}
-    >
+    <div className={`relative shrink-0 mb-0.5 ${open || favorited || touchVisible ? "" : "max-sm:hidden"} ${className}`}>
+      {favorited && !open && (
+        <span
+          role="img"
+          aria-label="已收藏"
+          className={`block p-1.5 text-[var(--accent-teal)] sm:absolute sm:bottom-0 ${
+            markSide === "right" ? "sm:right-0" : "sm:left-0"
+          } group-hover/msg:opacity-0 ${touchVisible ? "pointer-coarse:hidden" : ""}`}
+        >
+          <Icon d={STAR} filled />
+        </span>
+      )}
+      <div
+        className={`relative inline-flex items-center gap-0.5 p-0.5 rounded-full bg-[var(--surface-card)]/90 backdrop-blur-md border border-[var(--border-hairline)] shadow-[0_1px_4px_rgba(0,0,0,0.04)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.28)] transition-all duration-150 ${
+          open
+            ? "opacity-100"
+            : `${
+                touchVisible
+                  ? "pointer-coarse:opacity-100 pointer-coarse:translate-y-0 pointer-coarse:pointer-events-auto"
+                  : "max-sm:hidden"
+              } opacity-0 translate-y-0.5 pointer-events-none group-hover/msg:opacity-100 group-hover/msg:translate-y-0 group-hover/msg:pointer-events-auto focus-within:opacity-100 focus-within:translate-y-0 focus-within:pointer-events-auto`
+        }`}
+      >
       {copyText.trim() && (
         <ActionButton label={copied ? "已复制" : "复制"} active={copied} onClick={() => void copy()}>
           <Icon
@@ -120,6 +153,16 @@ export default function MessageActions({
           <Icon d="M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6v1" />
         </ActionButton>
       )}
+      {onEdit && (
+        <ActionButton label="修改后重发" active={editing} expanded={editing} onClick={onEdit}>
+          <Icon d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17zM14 8l3 3" />
+        </ActionButton>
+      )}
+      {onToggleFavorite && (
+        <ActionButton label={favorited ? "取消收藏" : "收藏"} active={favorited} onClick={onToggleFavorite}>
+          <Icon d={STAR} filled={favorited} />
+        </ActionButton>
+      )}
       {onRegenerate && (
         <ActionButton label="重新生成" active={regenerating} expanded={regenerating} onClick={onRegenerate}>
           <Icon d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7" />
@@ -130,6 +173,7 @@ export default function MessageActions({
           <LineIcon name="shield" size={11.5} strokeWidth={1.8} className="pointer-coarse:w-4 pointer-coarse:h-4" />
         </ActionButton>
       )}
+      </div>
     </div>
   );
 }

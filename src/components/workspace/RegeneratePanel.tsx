@@ -7,10 +7,13 @@ import LineIcon from "./LineIcon";
 /** 重新生成最后一轮：保持现在的语气，或换一种 */
 export default function RegeneratePanel({
   currentMode,
+  losesFavorite,
   onPick,
   onClose,
 }: {
   currentMode: PersonaMode;
+  /** 这一轮里有收藏过的回复，会一起被换掉 */
+  losesFavorite: boolean;
   onPick: (mode: PersonaMode) => void;
   onClose: () => void;
 }) {
@@ -50,7 +53,7 @@ export default function RegeneratePanel({
         ))}
       </div>
       <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-        新回复会换掉这一轮；没生成成功时，原来的回复还在。换了语气，之后也会用它
+        新回复会换掉这一轮{losesFavorite ? "，包括你收藏的那条" : ""}；没生成成功时，原来的回复还在。换了语气，之后也会用它
       </p>
     </div>
   );

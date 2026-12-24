@@ -48,8 +48,8 @@ import {
 } from '@/lib/persona/cognitive-loop';
 import { loadLocalImageAsDataUrl } from '@/lib/persona/appearance-evolution';
 import { buildAboutMeDirective } from '@/lib/persona/about-me';
-import { buildDatesDirective, type CapturedDates } from '@/lib/persona/dates';
-import { captureTurnDates, describeCapture, groupReminderHint } from '@/lib/persona/dates-turn';
+import { buildDatesDirective } from '@/lib/persona/dates';
+import { captureTurnDates, describeCapture, groupReminderHint, type TurnDates } from '@/lib/persona/dates-turn';
 import { buildWorldDirective } from '@/lib/persona/world';
 import { refreshWorld } from '@/lib/persona/world-refresh';
 import {
@@ -72,12 +72,14 @@ import {
   UpstreamLlmError,
   classifyUpstreamError,
   degradedNoticeForReason,
+  keptEditNotice,
   keptReplyNotice,
   type DegradedReason,
 } from '@/lib/llm/upstream-error';
 import { buildLlmHeaders,
   messagesText, resolveLlmConfig, type ChatMessageContentPart } from '@/lib/llm/client';
 import { withQuoteContext } from '@/lib/chat/quote';
+import { EditNotAppliedError, findEditedMessage, type EditTarget } from '@/lib/chat/edit-turn';
 import { PromptAssembler } from '@/lib/prompt-assembler';
 import { storageRepo } from '@/lib/storage/repository';
 import {
@@ -110,6 +112,8 @@ export interface ChatTurnRequest {
   modelId?: string;
   /** 重新生成这一轮：新回复写入时换掉已存的旧回复；生成失败或被停止则旧回复原样保留 */
   regenerate?: boolean;
+  /** 改了重发：最后一条消息是改过的那句。新回复写入时才换掉原话和旧回复；失败或被停止则都原样保留 */
+  editOf?: EditTarget;
   /** 群聊等场景：只生成回复，不写入单聊记录、不更新情绪与自进化 */
   skipPersistence?: boolean;
   /** 追加到系统提示词末尾的场景说明（如群聊规则） */
@@ -1224,11 +1228,16 @@ export async function executeGrokChatTurn(
   // 先把你这轮的消息存下来：即使你中途切走、生成出错，你说过的话也不会丢
   const baseTs = Date.now();
   let oldReplies: ConversationMessage[] = [];
-  let capturedDates: CapturedDates | null = null;
+  let capturedDates: TurnDates | null = null;
+  /** 改了重发：等第一句新回复出来，再连同改过的话一起写入 */
+  let pendingEdit: { original: ConversationMessage; edited: ConversationMessage; commitDates: () => Promise<void> } | null = null;
   if (!req.skipPersistence) {
     const source = trailingUserTurns.length > 0 ? trailingUserTurns : [lastUserMsgObj];
     const stored = await storageRepo.getConversation(channelPersona.slug, 60);
-    const fresh = filterUnsavedUserTurns(source, stored).map((m, i) => ({
+    const original = req.editOf
+      ? findEditedMessage(await storageRepo.getConversation(channelPersona.slug, 0), req.editOf)
+      : undefined;
+    const fresh = (original ? source.slice(-1) : filterUnsavedUserTurns(source, stored)).map((m, i) => ({
       id: `msg_${baseTs}_user${source.length > 1 ? `_${i}` : ''}`,
       role: 'user' as const,
       content: m.content || '[图片]',
@@ -1237,7 +1246,9 @@ export async function executeGrokChatTurn(
       quote: m.quote,
       mode: activeMode,
     }));
-    if (fresh.length > 0) {
+    if (original) {
+      oldReplies = repliesToReplace(await storageRepo.getConversation(channelPersona.slug, 0));
+    } else if (fresh.length > 0) {
       await storageRepo.appendMessages(channelPersona.slug, fresh);
     } else if (req.regenerate) {
       // 最后存的那句必须就是这次重试的这句；之后又聊过别的（比如在另一个窗口），就不能删那边的回复
@@ -1247,21 +1258,50 @@ export async function executeGrokChatTurn(
       if (isLatestTurn) oldReplies = repliesToReplace(stored);
     }
     // 提醒、生日记在回话的那个角色名下（@ 别人来答时就是被 @ 的那位）；记不成也不影响回复
-    capturedDates = await captureTurnDates({
-      slug: persona.slug,
-      fresh,
-      turnTimes: source.map((m) => m.timestamp),
-      context: lastUserText,
-    }).catch((err) => {
-      console.warn('[dates] 没记成：', err);
-      return null;
-    });
-    const noted = capturedDates && fresh.length > 0 ? describeCapture(capturedDates, new Date()) : '';
-    if (noted) onEvent?.({ type: 'dates', text: noted });
+    const capture = (dryRun: boolean) =>
+      captureTurnDates({
+        slug: persona.slug,
+        fresh,
+        turnTimes: source.map((m) => m.timestamp),
+        context: lastUserText,
+        replacesAt: original?.timestamp,
+        dryRun,
+      }).catch((err) => {
+        console.warn('[dates] 没记成：', err);
+        return null;
+      });
+    const announce = (dates: TurnDates | null) => {
+      const noted = dates && fresh.length > 0 ? describeCapture(dates, new Date()) : '';
+      if (noted) onEvent?.({ type: 'dates', text: noted });
+    };
+    capturedDates = await capture(Boolean(original));
+    if (original) {
+      pendingEdit = {
+        original,
+        edited: {
+          ...fresh[0],
+          imageUrl: original.imageUrl,
+          quote: original.quote,
+          ...(original.favoritedAt ? { favoritedAt: original.favoritedAt } : {}),
+        },
+        commitDates: async () => announce(await capture(false)),
+      };
+    } else {
+      announce(capturedDates);
+    }
   }
   // 没连上模型、只有离线话术时：不拿它换掉原来的真回复
   const keepsOldReplyOffline = () => oldReplies.length > 0 && !oldReplies.some((m) => m.isDemoMode);
   const saveReply = async (message: ConversationMessage) => {
+    if (pendingEdit) {
+      const { original, edited, commitDates } = pendingEdit;
+      const replyIds = oldReplies.map((m) => m.id);
+      pendingEdit = null;
+      oldReplies = [];
+      await storageRepo.replaceTurn(channelPersona.slug, { userId: original.id, replyIds }, [edited, message]);
+      await commitDates();
+      return;
+    }
     if (oldReplies.length === 0) {
       await storageRepo.appendMessages(channelPersona.slug, [message]);
       return;
@@ -1554,6 +1594,7 @@ export async function executeGrokChatTurn(
         reason: degradedReason,
         message: degradedNoticeForReason(degradedReason, llm),
       };
+      if (pendingEdit) throw new EditNotAppliedError(degradedReason, keptEditNotice(degraded.message));
       req.onDegraded?.(degraded);
       onEvent?.({
         type: 'degraded',
@@ -1574,6 +1615,7 @@ export async function executeGrokChatTurn(
   } else {
     isDemoMode = true;
     degradedReason = 'no_key';
+    if (pendingEdit && keepsOldReplyOffline()) throw new EditNotAppliedError(degradedReason, keptEditNotice(undefined));
     rawModelOutput = synthesizePersonaAwareFallback(
       persona,
       lastUserText,
