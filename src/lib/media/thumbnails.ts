@@ -1,5 +1,4 @@
-import fs from 'fs/promises';
-import path from 'path';
+import { fs, path } from '@/lib/node-io';
 import { THUMB_WIDTH } from './thumb-url';
 
 export const SAFE_MEDIA_FILENAME_RE = /^[a-zA-Z0-9_-]+\.(png|jpg|jpeg|webp)$/i;

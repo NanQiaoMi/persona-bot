@@ -84,3 +84,8 @@
   - 页面要开着才收得到；浏览器冻结或丢弃后台标签页时也收不到。
   - 手机通过局域网 http 访问时没有系统通知，只显示未读。
   - 每日上限只数后台主动消息；你刚停下不回时的轻敲沿用原有规则，不计入。
+
+## ADR-016: 读写本机文件统一走 `src/lib/node-io.ts`
+- **背景**：构建工具会分析直接引入的 `fs` / `path` 调用，把可能读到的文件都复制进 `.next/standalone`。数据路径是运行时拼的，它推算不出来，于是把 `exes/`、`.data/` 和整个项目都算了进去，部署或分享该目录会带出私人数据。
+- **决策**：`fs` / `path` 只从 `src/lib/node-io.ts` 取，构建工具便不再推算。两道防线：ESLint 禁止在 `src/` 里直接引入；`npm run build` 结束后由 `scripts/check-standalone.mjs` 按白名单核对产物，有多余文件就让构建失败。没有用 `outputFileTracingExcludes`，它对 `instrumentation` 不生效。
+- **后果**：以后若真要随产物带上某个项目内文件，需在 `next.config.ts` 用 `outputFileTracingIncludes` 写明，并加进白名单。`public/` 与 `.next/static/` 不会自动进产物，要按 Next 文档手动复制（Dockerfile 已这样做）。`.env` 与 `.env.production` 仍会被 Next 固定复制，构建时会提醒。

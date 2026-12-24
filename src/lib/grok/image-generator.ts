@@ -1,5 +1,4 @@
-import fs from 'fs/promises';
-import path from 'path';
+import { fs, path } from '@/lib/node-io';
 import { ensureThumbnail } from '@/lib/media/thumbnails';
 import {
   LOCAL_CHAT_MODELS,
@@ -9,10 +8,9 @@ import {
 
 export { LOCAL_CHAT_MODELS, LOCAL_GATEWAY_BASE_URL, LOCAL_IMAGE_MODELS };
 
-// 写成 globalThis.process：直接写 process.cwd() 会被构建工具推算成整个项目目录，把无关文件算进产物
 // 与存储层一致：PERSONABOT_DATA_ROOT 可把数据目录指到别处（测试时为临时目录）
 export const GENERATED_MEDIA_DIR = path.join(
-  /*turbopackIgnore: true*/ process.env.PERSONABOT_DATA_ROOT?.trim() || globalThis.process.cwd(),
+  process.env.PERSONABOT_DATA_ROOT?.trim() || process.cwd(),
   '.data',
   'generated-media'
 );

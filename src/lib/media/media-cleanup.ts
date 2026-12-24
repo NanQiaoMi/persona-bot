@@ -1,5 +1,4 @@
-import fs from 'fs/promises';
-import path from 'path';
+import { fs, path } from '@/lib/node-io';
 import { backupWorkDir, purgeExpiredBackupData } from '@/lib/backup/backup';
 import { GENERATED_MEDIA_DIR } from '@/lib/grok/image-generator';
 import { SAFE_MEDIA_FILENAME_RE, ensureThumbnail, thumbnailPathFor } from '@/lib/media/thumbnails';

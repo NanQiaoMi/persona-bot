@@ -1,5 +1,4 @@
-import fs from 'fs/promises';
-import path from 'path';
+import { fs, path } from '@/lib/node-io';
 import { GENERATED_MEDIA_DIR } from '@/lib/grok/image-generator';
 import { chatCompletion, resolveLlmConfig } from '@/lib/llm/client';
 import { RuntimeSettings } from '@/lib/storage/types';
