@@ -7,7 +7,7 @@ import {
   LOCAL_IMAGE_MODELS,
 } from "@/lib/grok/models";
 import BackgroundNotifyFields from "./BackgroundNotifyFields";
-import BackupPanel from "./BackupPanel";
+import BackupPanel, { type RestoreRequest } from "./BackupPanel";
 import UsagePanel from "./UsagePanel";
 import MediaCleanupPanel from "./MediaCleanupPanel";
 import { inferProvider } from "@/lib/settings/endpoint";
@@ -17,6 +17,8 @@ interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSaved?: (settings: RuntimeSettings) => void;
+  /** 打开后直接预览这份自动备份 */
+  restoreRequest?: RestoreRequest | null;
 }
 
 const PROVIDER_PRESETS: Array<{
@@ -67,6 +69,7 @@ export default function SettingsModal({
   isOpen,
   onClose,
   onSaved,
+  restoreRequest,
 }: SettingsModalProps) {
   const [form, setForm] = useState<RuntimeSettings>({
     llmProvider: "local_gateway",
@@ -720,7 +723,11 @@ export default function SettingsModal({
 
           <div className="space-y-2">
             <h4 className="font-semibold text-[var(--text-primary)]">5. 备份与恢复</h4>
-            <BackupPanel />
+            <BackupPanel
+              autoBackup={form.autoBackup !== false}
+              onAutoBackupChange={(autoBackup) => setForm((prev) => ({ ...prev, autoBackup }))}
+              restoreRequest={restoreRequest}
+            />
           </div>
 
           <div className="space-y-2">

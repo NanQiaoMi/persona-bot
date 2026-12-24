@@ -346,6 +346,8 @@ export interface RuntimeSettings {
   backgroundNotify?: BackgroundNotifySettings;
   /** 后台任务的开关与每日上限；没设置过就是都开、不限 */
   backgroundLimits?: BackgroundLimits;
+  /** 每周自动在本机备份；没设置过就是开 */
+  autoBackup?: boolean;
   /** 「关于我」；只经 /api/about-me 读写，设置接口不返回也不接受 */
   aboutMe?: AboutMe;
 }

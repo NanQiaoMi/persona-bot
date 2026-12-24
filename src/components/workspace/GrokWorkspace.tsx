@@ -15,6 +15,7 @@ import CreateGroupModal from "./CreateGroupModal";
 import AvatarPickerModal from "./AvatarPickerModal";
 import CommandPalette from "./CommandPalette";
 import ImportModal from "@/components/ImportModal";
+import type { RestoreRequest } from "@/components/settings/BackupPanel";
 import DataDamageNotice from "./DataDamageNotice";
 import SettingsModal from "@/components/settings/SettingsModal";
 import { useChatChannel } from "./hooks/useChatChannel";
@@ -230,6 +231,7 @@ handleRestoreHistory,
   const [showInspector, setShowInspector] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [restoreRequest, setRestoreRequest] = useState<RestoreRequest | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
@@ -572,9 +574,19 @@ handleRestoreHistory,
 
       <SettingsModal
         isOpen={showSettings}
-        onClose={() => setShowSettings(false)}
+        onClose={() => {
+          setShowSettings(false);
+          setRestoreRequest(null);
+        }}
+        restoreRequest={restoreRequest}
       />
-      <DataDamageNotice checkKey={activeGroupId ?? activeSlug} />
+      <DataDamageNotice
+        checkKey={activeGroupId ?? activeSlug}
+        onRestore={(request) => {
+          setRestoreRequest(request);
+          setShowSettings(true);
+        }}
+      />
     </div>
     </>
   );

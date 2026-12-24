@@ -95,6 +95,10 @@ export function parseSettingsFields(
     patch.autoVoicePlayback = body.autoVoicePlayback;
   }
 
+  if (typeof body.autoBackup === 'boolean') {
+    patch.autoBackup = body.autoBackup;
+  }
+
   if (typeof body.theme === 'string') {
     if (!ALLOWED_THEMES.has(body.theme as RuntimeSettings['theme'])) {
       return { error: '不支持的主题类型' };

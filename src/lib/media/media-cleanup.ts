@@ -1,4 +1,5 @@
 import { fs, path } from '@/lib/node-io';
+import { autoBackupDir, runAutoBackupIfDue } from '@/lib/backup/auto-backup';
 import { backupWorkDir, purgeExpiredBackupData } from '@/lib/backup/backup';
 import { GENERATED_MEDIA_DIR } from '@/lib/grok/image-generator';
 import { SAFE_MEDIA_FILENAME_RE, ensureThumbnail, thumbnailPathFor } from '@/lib/media/thumbnails';
@@ -82,7 +83,7 @@ export async function findReferencedMedia(names: Iterable<string>): Promise<Set<
   if (pending.size === 0) return referenced;
 
   const root = resolveDataRoot();
-  const skip = new Set([path.resolve(GENERATED_MEDIA_DIR), path.resolve(trashDir()), path.resolve(backupWorkDir())]);
+  const skip = new Set([path.resolve(GENERATED_MEDIA_DIR), path.resolve(trashDir()), path.resolve(backupWorkDir()), path.resolve(autoBackupDir())]);
   const visited = new Set<string>();
 
   const walk = async (dir: string): Promise<void> => {
@@ -207,7 +208,7 @@ export async function sweepMediaTrash(
 
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 
-/** 清理媒体回收目录、清空满 7 天的聊天，恢复备份时换下的旧数据，以及过期的用量日志。服务启动一分钟后跑一次，之后每小时一次；电脑关着时错过的，下次启动会补上 */
+/** 清理媒体回收目录、清空满 7 天的聊天，恢复备份时换下的旧数据，以及过期的用量日志；到期时做每周自动备份。服务启动一分钟后跑一次，之后每小时一次；电脑关着时错过的，下次启动会补上 */
 export function startMediaTrashSweeper(): void {
   const store = globalThis as { __personabotMediaSweeper?: boolean };
   if (store.__personabotMediaSweeper) return;
@@ -224,6 +225,11 @@ export function startMediaTrashSweeper(): void {
         if (purged) console.info(`[backup] 彻底删除 ${purged} 份满 7 天的恢复前旧数据`);
       })
       .catch((err) => console.warn('[backup] 本次清理已跳过：', err))
+      .then(() => runAutoBackupIfDue())
+      .then((id) => {
+        if (id) console.info('[backup] 已完成每周自动备份');
+      })
+      .catch((err) => console.warn('[backup] 自动备份没有成功：', err))
       .then(() => purgeOldUsage())
       .catch((err) => console.warn('[usage] 本次清理已跳过：', err))
       .then(() => sweepMediaTrash())

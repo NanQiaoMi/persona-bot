@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { deleteAutoBackup, getAutoBackupStatus, inspectAutoBackup } from '@/lib/backup/auto-backup';
 import {
   applyRestore,
   BackupError,
@@ -24,7 +25,12 @@ function failure(error: unknown, fallback: string) {
 
 export async function GET() {
   try {
-    return NextResponse.json({ success: true, summary: await getBackupSummary(), rollbacks: await listRollbacks() });
+    return NextResponse.json({
+      success: true,
+      summary: await getBackupSummary(),
+      rollbacks: await listRollbacks(),
+      auto: await getAutoBackupStatus(),
+    });
   } catch (error) {
     return failure(error, '读取备份信息失败');
   }
@@ -45,14 +51,27 @@ export async function PUT(request: Request) {
 export async function POST(request: Request) {
   let action: unknown;
   try {
-    const body = await readJsonWithLimit<{ action?: unknown; id?: unknown; settings?: unknown }>(request, 4096);
+    const body = await readJsonWithLimit<{ action?: unknown; id?: unknown; settings?: unknown; items?: unknown }>(request, 256 * 1024);
     const id = typeof body?.id === 'string' ? body.id : '';
     action = body?.action;
     switch (action) {
       case 'inspect':
         return NextResponse.json({ success: true, preview: await inspectBackup(id) });
-      case 'apply':
-        return NextResponse.json({ success: true, rollbackId: await applyRestore(id, { settings: body.settings === true }) });
+      case 'inspect-auto':
+        return NextResponse.json({ success: true, preview: await inspectAutoBackup(id) });
+      case 'delete-auto':
+        await deleteAutoBackup(id);
+        return NextResponse.json({ success: true });
+      case 'apply': {
+        const items = body.items;
+        if (items !== undefined && !(Array.isArray(items) && items.every((i) => typeof i === 'string'))) {
+          return NextResponse.json({ success: false, error: '选择的内容不正确' }, { status: 400 });
+        }
+        return NextResponse.json({
+          success: true,
+          rollbackId: await applyRestore(id, { settings: body.settings === true, items }),
+        });
+      }
       case 'undo':
         return NextResponse.json({ success: true, rollbackId: await undoRestore(id) });
       case 'cancel':
@@ -62,6 +81,6 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: false, error: '不支持的操作' }, { status: 400 });
     }
   } catch (error) {
-    return failure(error, action === 'inspect' ? '检查备份失败，没有改动任何数据' : '操作失败，请稍后重试');
+    return failure(error, action === 'inspect' || action === 'inspect-auto' ? '检查备份失败，没有改动任何数据' : '操作失败，请稍后重试');
   }
 }

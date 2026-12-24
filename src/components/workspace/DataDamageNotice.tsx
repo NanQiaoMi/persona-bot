@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { AutoBackupInfo } from "@/lib/backup/auto-backup";
+import type { RestoreRequest } from "@/components/settings/BackupPanel";
 import type { DamagedFile } from "@/lib/storage/damaged-files";
 
 const DISMISSED_KEY = "personabot:damaged-files-seen";
@@ -11,6 +13,24 @@ export async function fetchDamagedFiles(): Promise<DamagedFile[]> {
   const res = await fetch("/api/health/data", { cache: "no-store" });
   const data = await res.json().catch(() => null);
   return Array.isArray(data?.damaged) ? data.damaged : [];
+}
+
+/** 损坏的文件属于哪个角色、群或设置；其余的不在备份里 */
+function restoreItems(files: DamagedFile[]): string[] {
+  const keys = files.flatMap(({ file }) => {
+    if (file.startsWith(".data/settings.json.")) return ["settings"];
+    return /^(?:\.data\/)?((?:exes|groups)\/[^/]+)\//.exec(file)?.[1] ?? [];
+  });
+  return [...new Set(keys)];
+}
+
+/** 发现损坏之前最近的一份自动备份；没有就返回 null */
+async function findIntactBackup(files: DamagedFile[]): Promise<AutoBackupInfo | null> {
+  const res = await fetch("/api/backup/restore", { cache: "no-store" });
+  const data = await res.json().catch(() => null);
+  const list: AutoBackupInfo[] = Array.isArray(data?.auto?.list) ? data.auto.list : [];
+  const firstDamage = Math.min(...files.map((f) => Date.parse(f.at)));
+  return list.find((b) => Number(b.id) < firstDamage) ?? null;
 }
 
 function readDismissed(): string[] {
@@ -42,16 +62,27 @@ export function DamagedFileList({ files }: { files: DamagedFile[] }) {
 }
 
 /** 数据文件损坏时在顶部说明；关掉后同一个文件不再提示，设置里仍能看到 */
-export default function DataDamageNotice({ checkKey }: { checkKey: string }) {
+export default function DataDamageNotice({
+  checkKey,
+  onRestore,
+}: {
+  checkKey: string;
+  onRestore: (request: RestoreRequest) => void;
+}) {
   const [files, setFiles] = useState<DamagedFile[]>([]);
+  const [backup, setBackup] = useState<AutoBackupInfo | null>(null);
 
   useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {
       fetchDamagedFiles()
-        .then((all) => {
+        .then(async (all) => {
           const dismissed = new Set(readDismissed());
-          if (active) setFiles(all.filter((f) => !dismissed.has(f.id)));
+          const fresh = all.filter((f) => !dismissed.has(f.id));
+          const intact = restoreItems(fresh).length > 0 ? await findIntactBackup(fresh).catch(() => null) : null;
+          if (!active) return;
+          setBackup(intact);
+          setFiles(fresh);
         })
         .catch(() => {});
     }, CHECK_DELAY_MS);
@@ -82,7 +113,11 @@ export default function DataDamageNotice({ checkKey }: { checkKey: string }) {
         <DamagedFileList files={files} />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span>有备份的话，可以在「设置 → 备份与恢复」里恢复。</span>
+        <span>
+          {backup
+            ? `有一份 ${new Date(Number(backup.id)).toLocaleDateString("zh-CN", { month: "long", day: "numeric" })} 的自动备份，可以先看看再决定。`
+            : "有备份的话，可以在「设置 → 备份与恢复」里恢复。"}
+        </span>
         <button
           type="button"
           onClick={dismiss}
@@ -90,6 +125,18 @@ export default function DataDamageNotice({ checkKey }: { checkKey: string }) {
         >
           知道了
         </button>
+        {backup && (
+          <button
+            type="button"
+            onClick={() => {
+              onRestore({ backupId: backup.id, items: restoreItems(files) });
+              setFiles([]);
+            }}
+            className="shrink-0 cursor-pointer rounded-full bg-[var(--text-primary)] px-3.5 py-1.5 font-medium text-[var(--bg-primary)] transition-interactive hover:opacity-90 focus-ring"
+          >
+            从备份恢复…
+          </button>
+        )}
       </div>
     </div>
   );

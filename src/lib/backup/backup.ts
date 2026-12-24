@@ -40,6 +40,7 @@ const LOCAL_ONLY_RE = /^(corpus\.json|history-cleared-\d+)$/;
 const SETTING_FIELDS = [
   'llmProvider', 'llmBaseUrl', 'llmModel', 'imageModel', 'enableAutoSticker', 'enableAutoPhoto', 'searchProvider',
   'searchGatewayUrl', 'defaultThinkMode', 'defaultDeepSearch', 'autoVoicePlayback', 'theme', 'backgroundNotify', 'aboutMe', 'backgroundLimits',
+  'autoBackup',
 ] as const satisfies ReadonlyArray<keyof RuntimeSettings>;
 
 type UnitKind = 'persona' | 'group' | 'media' | 'settings';
@@ -471,21 +472,24 @@ function assertIdle(): void {
   if (hasAnyInflight()) throw new BackupError('还有聊天正在回复，等它说完再恢复', 409);
 }
 
-/** 正式恢复。返回回退编号 */
-export async function applyRestore(id: string, options: { settings: boolean }): Promise<string> {
+/** 正式恢复，返回回退编号。items 是要恢复的角色和群（exes/编号、groups/编号），不传就是全部 */
+export async function applyRestore(id: string, options: { settings: boolean; items?: string[] }): Promise<string> {
   const root = workPath(id, 'files');
   return storageRepo.withLock('backup-restore', async () => {
     assertIdle();
     const ready = (await readJson(workPath(id, 'ready.json'))) as { units: Unit[]; same: string[] } | undefined;
     if (!ready) throw new BackupError('这次恢复已失效，请重新选择备份文件', 404);
     const same = new Set(ready.same);
+    const wanted = options.items && new Set(options.items);
     const units: Unit[] = [];
     for (const u of ready.units) {
+      if (wanted && (u.kind === 'persona' || u.kind === 'group') && !wanted.has(unitEntry(u))) continue;
       if (u.kind === 'settings' && !options.settings) continue;
       // 一模一样的图不用动；但预览之后被删掉的（比如自动清理）要补回来
       if (u.kind === 'media' && same.has(u.id) && (await exists(unitPath(u)))) continue;
       units.push(u);
     }
+    if (units.length === 0) throw new BackupError('没有选中要恢复的内容');
     if (units.some((u) => u.kind === 'settings')) {
       const staged = await stagedSettings(root);
       const raw = await readJson(unitPath({ kind: 'settings', id: '' })).catch(() => undefined);
