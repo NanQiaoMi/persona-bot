@@ -77,7 +77,7 @@
   - 网页端按 8MB 分块上传，绕开 Next 对请求体的缓冲上限；备份文件上限 4GB。
   - 新增会存进角色或群目录的文件时，名字要符合 `unitOfEntry` 的规则，否则不会被备份。
 
-## ADR-015: 读写本机文件统一走 `src/lib/node-io.ts`
+## ADR-016: 读写本机文件统一走 `src/lib/node-io.ts`
 - **背景**：构建工具会分析直接引入的 `fs` / `path` 调用，把可能读到的文件都复制进 `.next/standalone`。数据路径是运行时拼的，它推算不出来，于是把 `exes/`、`.data/` 和整个项目都算了进去，部署或分享该目录会带出私人数据。
 - **决策**：`fs` / `path` 只从 `src/lib/node-io.ts` 取，构建工具便不再推算。两道防线：ESLint 禁止在 `src/` 里直接引入；`npm run build` 结束后由 `scripts/check-standalone.mjs` 按白名单核对产物，有多余文件就让构建失败。没有用 `outputFileTracingExcludes`，它对 `instrumentation` 不生效。
 - **后果**：以后若真要随产物带上某个项目内文件，需在 `next.config.ts` 用 `outputFileTracingIncludes` 写明，并加进白名单。`public/` 与 `.next/static/` 不会自动进产物，要按 Next 文档手动复制（Dockerfile 已这样做）。`.env` 与 `.env.production` 仍会被 Next 固定复制，构建时会提醒。

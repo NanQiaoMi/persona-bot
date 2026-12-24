@@ -48,4 +48,4 @@ npm run build          # 验证 Next.js 生产构建
 3. **零配置开箱即用**：任何核心路由或工作台操作不得在未配置 `MONGODB_URI` 或 `LLM_API_KEY` 时直接抛出 500 崩溃，必须走本地仓储与离线演示兜底。
 4. **严禁直推主分支与越权合并 PR**：所有改动必须走功能分支 + 本地四项检查全绿 + PR + CI 全绿流程。
 5. **严禁提交密钥**：`.env`、真实 API Key 与用户隐私聊天记录不得提交至 Git 仓库。
-6. **读写本机文件只从 `@/lib/node-io` 引入 `fs` / `path`**：直接引入会让构建把 `exes/`、`.data/` 等私人数据复制进 `.next/standalone`（见 ADR-015）。
+6. **读写本机文件只从 `@/lib/node-io` 引入 `fs` / `path`**：直接引入会让构建把 `exes/`、`.data/` 等私人数据复制进 `.next/standalone`（见 ADR-016）。
