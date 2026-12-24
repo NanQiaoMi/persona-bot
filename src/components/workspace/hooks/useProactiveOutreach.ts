@@ -1,9 +1,30 @@
-import { useCallback, useEffect, useState } from "react";
-import type { ConversationMessage } from "@/lib/storage/types";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { inQuietHours, notificationText } from "@/lib/proactive/background-notify";
+import { createTabPresence, type TabPresence } from "@/lib/proactive/tab-presence";
+import type { ConversationMessage, RuntimeSettings } from "@/lib/storage/types";
 import type { ChatChannel } from "./useChatChannel";
 import type { useMessageBurst } from "./useMessageBurst";
 import type { useDrafts } from "./useDrafts";
 import type { usePersonaData } from "./usePersonaData";
+
+const UNREAD_KEY = "personabot-persona-unread";
+const isVisible = () => document.visibilityState === "visible";
+const canNotify = () => "Notification" in window && Notification.permission === "granted";
+
+interface Incoming {
+  slug: string;
+  name: string;
+  message: ConversationMessage;
+}
+
+function readUnread(): Record<string, number> {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(UNREAD_KEY) || "{}");
+    return saved && typeof saved === "object" ? saved : {};
+  } catch {
+    return {};
+  }
+}
 
 /** TA 主动找你：聊着突然不回时的轻敲、定时主动消息与单聊未读 */
 export function useProactiveOutreach(
@@ -11,7 +32,7 @@ export function useProactiveOutreach(
   deps: { autoNudgeEnabled: boolean } &
     Pick<ReturnType<typeof useMessageBurst>, "pendingBurst"> &
     Pick<ReturnType<typeof useDrafts>, "input"> &
-    Pick<ReturnType<typeof usePersonaData>, "loadPersonaList">
+    Pick<ReturnType<typeof usePersonaData>, "loadPersonaList" | "loadActivePersonaDetail">
 ) {
   const {
     idleTimerRef,
@@ -24,8 +45,34 @@ export function useProactiveOutreach(
     activeSlugRef,
     setMessages,
     activeGroupIdRef,
+    streamingRef,
   } = channel;
-  const { autoNudgeEnabled, pendingBurst, input, loadPersonaList } = deps;
+  const { autoNudgeEnabled, pendingBurst, input, loadPersonaList, loadActivePersonaDetail } = deps;
+
+  // ---- 后台提醒：你没在看页面时，用系统通知告诉你 ----
+  const presenceRef = useRef<TabPresence | null>(null);
+  const openPersonaRef = useRef<(slug: string) => void>(() => {});
+  const notifyIfAway = useCallback(async (items: Incoming[]) => {
+    if (items.length === 0 || !canNotify() || !presenceRef.current) return;
+    try {
+      if (await presenceRef.current.anyoneVisible()) return;
+      const data = await (await fetch("/api/settings", { cache: "no-store" })).json();
+      const settings = (data?.settings as RuntimeSettings | undefined)?.backgroundNotify;
+      if (!settings?.enabled || inQuietHours(settings, new Date())) return;
+      for (const item of items) {
+        const { title, body } = notificationText(item.name, item.message.content, settings.hideBody);
+        const notification = new Notification(title, { body, icon: "/icon-192.png", tag: item.message.id });
+        notification.onclick = () => {
+          window.focus();
+          openPersonaRef.current(item.slug);
+          notification.close();
+        };
+      }
+    } catch {
+      // 弹不出通知时，未读数仍会显示
+    }
+  }, []);
+
   useEffect(() => {
     if (idleTimerRef.current) {
       clearTimeout(idleTimerRef.current);
@@ -75,6 +122,7 @@ export function useProactiveOutreach(
           ) {
             setMessages((prev) => [...prev, data.message as ConversationMessage]);
             void loadPersonaList();
+            void notifyIfAway([{ slug: targetSlug, name: data.name || "TA", message: data.message }]);
           }
         })
         .catch(() => {
@@ -102,30 +150,33 @@ export function useProactiveOutreach(
     idleNudgeCountRef,
     activeSlugRef,
     setMessages,
+    notifyIfAway,
   ]);
 
   // ---- 所有 Bot 主动找你：单聊未读 + 定时检查 ----
   const [personaUnread, setPersonaUnread] = useState<Record<string, number>>({});
   useEffect(() => {
-    try {
-      const saved = JSON.parse(window.localStorage.getItem("personabot-persona-unread") || "{}");
-      // 读本地存储只能在挂载后做（服务端渲染没有 window），放到微任务里避免同步 setState
-      if (saved && typeof saved === "object") {
-        // 刚打开时正开着的那个单聊不算未读
-        if (!activeGroupIdRef.current) delete saved[activeSlugRef.current];
-        queueMicrotask(() => setPersonaUnread(saved));
-      }
-    } catch {
-      // 忽略损坏的本地记录
-    }
-  }, [activeGroupIdRef, activeSlugRef]);
+    const saved = readUnread();
+    // 刚打开时正开着的那个单聊不算未读
+    if (!activeGroupIdRef.current) delete saved[activeSlugRef.current];
+    // 读本地存储只能在挂载后做（服务端渲染没有 window），放到微任务里避免同步 setState
+    queueMicrotask(() => setPersonaUnread(saved));
+    // 别的标签页收到或读过消息，这里跟着更新
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== UNREAD_KEY) return;
+      setPersonaUnread(readUnread());
+      void loadPersonaList();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [activeGroupIdRef, activeSlugRef, loadPersonaList]);
   const updatePersonaUnread = useCallback(
     (fn: (prev: Record<string, number>) => Record<string, number>) => {
       setPersonaUnread((prev) => {
         const next = fn(prev);
         if (next === prev) return prev;
         try {
-          window.localStorage.setItem("personabot-persona-unread", JSON.stringify(next));
+          window.localStorage.setItem(UNREAD_KEY, JSON.stringify(next));
         } catch {
           // 存不了就只在内存里
         }
@@ -148,49 +199,86 @@ export function useProactiveOutreach(
 
   useEffect(() => {
     let stopped = false;
-    const ask = async (mode: "tick" | "catchup") => {
-      if (stopped || document.visibilityState !== "visible") return;
+    const presence = createTabPresence({ isVisible, locks: navigator.locks });
+    presenceRef.current = presence;
+
+    const reloadOpenChat = (slug: string) => {
+      if (!streamingRef.current) void loadActivePersonaDetail(slug);
+    };
+    // 你不在时 TA 可能就在当前打开的单聊里发了消息：回来时补上并清掉未读
+    const showMissed = () => {
+      const slug = activeSlugRef.current;
+      if (activeGroupIdRef.current || !readUnread()[slug]) return;
+      clearPersonaUnread(slug);
+      reloadOpenChat(slug);
+    };
+
+    const ask = async (mode: "tick" | "catchup" | "background") => {
+      if (stopped) return;
       try {
         const res = await fetch("/api/proactive/tick", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             mode,
-            activeSlug: activeGroupIdRef.current ? undefined : activeSlugRef.current,
+            // 后台时你没在看任何聊天，当前打开的那个角色也可以来找你
+            activeSlug: mode === "background" || activeGroupIdRef.current ? undefined : activeSlugRef.current,
           }),
         });
         const data = await res.json();
-        const sent: Array<{ slug: string }> = Array.isArray(data?.sent) ? data.sent : [];
+        const sent: Incoming[] = Array.isArray(data?.sent) ? data.sent : [];
         if (stopped || sent.length === 0) return;
+        // 生成要几十秒，这期间你可能已经回来、或切到了 TA 的单聊：直接显示，不算未读
+        const openSlug = isVisible() && !activeGroupIdRef.current ? activeSlugRef.current : null;
         updatePersonaUnread((prev) => {
           const next = { ...prev };
           for (const s of sent) {
-            // 你此刻正开着 TA 的单聊就不算未读
-            if (!activeGroupIdRef.current && s.slug === activeSlugRef.current) continue;
-            next[s.slug] = Math.min(99, (next[s.slug] || 0) + 1);
+            if (s.slug !== openSlug) next[s.slug] = Math.min(99, (next[s.slug] || 0) + 1);
           }
           return next;
         });
         void loadPersonaList();
+        if (openSlug && sent.some((s) => s.slug === openSlug)) reloadOpenChat(openSlug);
+        if (mode === "background") void notifyIfAway(sent);
       } catch {
         // 主动消息失败不影响使用
       }
     };
+    const check = async () => {
+      if (isVisible()) return ask("tick");
+      if (!canNotify() || !presence.isLeader() || (await presence.anyoneVisible())) return;
+      return ask("background");
+    };
     // 刚打开：补上你不在时的；之后大约每 10 分钟例行看一次（服务端决定要不要、谁来）
-    const first = setTimeout(() => void ask("catchup"), 12_000);
-    const timer = setInterval(() => void ask("tick"), 10 * 60_000);
+    const first = setTimeout(() => {
+      if (isVisible()) void ask("catchup");
+    }, 12_000);
+    const timer = setInterval(() => void check(), 10 * 60_000);
     // 从别的窗口切回来：离开够久的话服务端会补发
     const onVisible = () => {
-      if (document.visibilityState === "visible") void ask("catchup");
+      if (!isVisible()) return;
+      showMissed();
+      void ask("catchup");
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       stopped = true;
+      presence.close();
+      presenceRef.current = null;
       clearTimeout(first);
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [activeGroupIdRef, activeSlugRef, loadPersonaList, updatePersonaUnread]);
+  }, [
+    activeGroupIdRef,
+    activeSlugRef,
+    clearPersonaUnread,
+    loadActivePersonaDetail,
+    loadPersonaList,
+    notifyIfAway,
+    streamingRef,
+    updatePersonaUnread,
+  ]);
 
-  return { clearPersonaUnread, personaUnread };
+  return { clearPersonaUnread, openPersonaRef, personaUnread };
 }

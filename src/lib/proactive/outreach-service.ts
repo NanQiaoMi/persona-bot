@@ -1,6 +1,7 @@
 /**
  * 所有 Bot 主动找你：把调度结果变成真正的消息（按人设生成、写进单聊记录、记一笔发送日志）。
  * - tick：应用开着时的例行检查，最多一个人来找你
+ * - background：你没在看页面时的例行检查，要在设置里打开
  * - catchup：离开几小时后打开，补上「你不在时」最多两条（时间落在空档里）
  */
 import { computeIntimacyUpdate } from '@/lib/emotion/turn';
@@ -10,6 +11,7 @@ import { enqueueNewMediaCards } from '@/lib/media/media-jobs';
 import { getOrInitDailyLife } from '@/lib/persona/daily-life';
 import { getPresenceState } from '@/lib/persona/daily-rhythm';
 import { getDueTopics, markAskedTopics } from '@/lib/persona/pending-topics';
+import { backgroundAllowed } from '@/lib/proactive/background-notify';
 import {
   decideOutreachCatchup,
   decideOutreachTick,
@@ -21,7 +23,7 @@ import { proactiveMediaAllowance, toPendingMediaCards } from '@/lib/proactive/pr
 import { storageRepo } from '@/lib/storage/repository';
 import type { ConversationMessage, PersonaRecord, RuntimeSettings } from '@/lib/storage/types';
 
-export type OutreachMode = 'tick' | 'catchup';
+export type OutreachMode = 'tick' | 'catchup' | 'background';
 
 export interface OutreachSent {
   slug: string;
@@ -71,6 +73,9 @@ async function runOutreachInner(params: {
 }): Promise<OutreachSent[]> {
   const now = params.now ?? new Date();
   const state = await storageRepo.getOutreachState();
+  const background = params.mode === 'background';
+  // 不让发时什么都不记：之后回来仍按「你不在时」补发
+  if (background && !backgroundAllowed((await storageRepo.getSettings()).backgroundNotify, state.log, now)) return [];
   const personas = (await storageRepo.listPersonas()).filter((p) => !p.isMaster && p.slug !== 'master-bot');
   const records = (await Promise.all(personas.map((p) => storageRepo.getPersona(p.slug)))).filter(
     (p): p is PersonaRecord => Boolean(p)
@@ -102,7 +107,7 @@ async function runOutreachInner(params: {
   }
 
   await storageRepo.updateOutreachState((cur) => ({
-    log: pruneLog([...cur.log, ...sent.map((s) => ({ slug: s.slug, at: s.message.timestamp }))], now),
+    log: pruneLog([...cur.log, ...sent.map((s) => ({ slug: s.slug, at: s.message.timestamp, ...(background ? { background: true as const } : {}) }))], now),
     lastSeenAt: now.toISOString(),
   }));
   return sent;
@@ -165,7 +170,7 @@ async function composeAndSave(
     bursts: result.bursts,
     intimacyChange: result.intimacyChange,
     modelUsed: result.source === 'llm' ? result.modelUsed : '离线演示',
-    proactive: mode,
+    proactive: mode === 'catchup' ? 'catchup' : 'tick',
     ...(mediaCards ? { mediaCards } : {}),
   };
 

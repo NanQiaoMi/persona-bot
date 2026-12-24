@@ -138,7 +138,14 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
   const {
     personaUnread,
     clearPersonaUnread,
-  } = useProactiveOutreach(channel, { autoNudgeEnabled, pendingBurst, input, loadPersonaList });
+    openPersonaRef,
+  } = useProactiveOutreach(channel, {
+    autoNudgeEnabled,
+    pendingBurst,
+    input,
+    loadPersonaList,
+    loadActivePersonaDetail,
+  });
   const {
     handleSelectPersona,
   } = usePersonaChannel(channel, {
@@ -150,6 +157,10 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
     watchInflight,
     clearPersonaUnread,
     flushPendingBurst,
+  });
+  // 点系统通知时进入那个聊天
+  useEffect(() => {
+    openPersonaRef.current = handleSelectPersona;
   });
   const {
     handleSelectGroup,

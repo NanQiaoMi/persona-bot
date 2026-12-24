@@ -1,3 +1,4 @@
+import { parseBackgroundNotify } from '@/lib/proactive/background-notify';
 import { validateOutboundGatewayUrl } from '@/lib/security/url-guard';
 import type { RuntimeSettings } from '@/lib/storage/types';
 
@@ -97,6 +98,12 @@ export function parseSettingsFields(
       return { error: '不支持的主题类型' };
     }
     patch.theme = body.theme as RuntimeSettings['theme'];
+  }
+
+  if (body.backgroundNotify !== undefined) {
+    const parsed = parseBackgroundNotify(body.backgroundNotify);
+    if (!parsed) return { error: '后台提醒的设置不正确' };
+    patch.backgroundNotify = parsed;
   }
 
   return { patch };

@@ -38,6 +38,8 @@ export interface OutreachCandidate {
 export interface OutreachLogEntry {
   slug: string;
   at: string;
+  /** 你没在看页面时发的，计入后台提醒的每日上限 */
+  background?: true;
 }
 
 export interface OutreachState {
