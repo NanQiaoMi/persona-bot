@@ -1,5 +1,4 @@
-import fs from 'fs/promises';
-import path from 'path';
+import { fs, path } from '@/lib/node-io';
 import { NextResponse } from 'next/server';
 import { GENERATED_MEDIA_DIR } from '@/lib/grok/image-generator';
 import { SAFE_MEDIA_FILENAME_RE, ensureThumbnail } from '@/lib/media/thumbnails';
