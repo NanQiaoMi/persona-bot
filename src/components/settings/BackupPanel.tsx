@@ -1,0 +1,259 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type { BackupPreview, PreviewItem, RollbackInfo } from "@/lib/backup/backup";
+import { confirmDialog } from "@/lib/ui/feedback";
+
+interface Summary {
+  personas: number;
+  groups: number;
+  media: { count: number; bytes: number };
+}
+
+const API = "/api/backup/restore";
+const CHUNK_BYTES = 8 * 1024 * 1024;
+
+const buttonClass =
+  "inline-flex items-center px-3.5 py-2 rounded-full border border-[var(--border-strong)] text-[11.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 disabled:cursor-default transition-interactive focus-ring cursor-pointer";
+
+const formatTime = (value: string | number) =>
+  new Date(value).toLocaleString("zh-CN", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+async function call<T>(init?: RequestInit, query = ""): Promise<T> {
+  const res = await fetch(`${API}${query}`, { cache: "no-store", ...init });
+  const data = await res.json().catch(() => null);
+  if (!data?.success) throw new Error(data?.error || "操作失败，请稍后重试");
+  return data as T;
+}
+
+const post = <T,>(body: object) =>
+  call<T>({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+function describe(r: { personas: number; groups: number; media: number }): string {
+  return [r.personas && `${r.personas} 个角色`, r.groups && `${r.groups} 个群`, r.media && `${r.media} 张图片`]
+    .filter(Boolean)
+    .join("、");
+}
+
+function ItemList({ title, items }: { title: string; items: PreviewItem[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div>
+      <p className="font-medium text-[var(--text-primary)]">{title}</p>
+      <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto">
+        {items.map((item) => (
+          <li key={item.id} className="flex justify-between gap-3">
+            <span className="truncate">{item.name}</span>
+            <span className="shrink-0 tabular-nums text-[var(--text-muted)]">
+              {item.replaces
+                ? `替换：${item.currentMessages} 条 → ${item.backupMessages} 条`
+                : `新增：${item.backupMessages} 条`}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** 设置里的「备份与恢复」：下载整份备份；恢复前先核对并预览，换下的旧数据 7 天内可撤回 */
+export default function BackupPanel() {
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [rollbacks, setRollbacks] = useState<RollbackInfo[]>([]);
+  const [includeMedia, setIncludeMedia] = useState(true);
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const [preview, setPreview] = useState<BackupPreview | null>(null);
+  const [withSettings, setWithSettings] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    call<{ summary: Summary; rollbacks: RollbackInfo[] }>()
+      .then((data) => {
+        if (!active) return;
+        setSummary(data.summary);
+        setRollbacks(data.rollbacks);
+      })
+      .catch((err: Error) => active && setError(err.message));
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const run = async (label: string, task: () => Promise<void>) => {
+    setError("");
+    setStatus(label);
+    try {
+      await task();
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "操作失败，请稍后重试");
+    } finally {
+      setStatus("");
+    }
+  };
+
+  const discardPreview = () => {
+    if (preview) void post({ action: "cancel", id: preview.id }).catch(() => {});
+    setPreview(null);
+  };
+
+  const handleFile = (file: File) =>
+    run("正在读取备份…", async () => {
+      discardPreview();
+      let id = "";
+      let offset = 0;
+      do {
+        const chunk = file.slice(offset, offset + CHUNK_BYTES);
+        const query = `?offset=${offset}${id ? `&id=${id}` : ""}`;
+        const res = await call<{ id: string; received: number }>({ method: "PUT", body: chunk }, query);
+        id = res.id;
+        offset = res.received;
+        if (file.size > CHUNK_BYTES) setStatus(`正在读取备份… ${Math.round((offset / file.size) * 100)}%`);
+      } while (offset < file.size);
+      setStatus("正在核对备份…");
+      const { preview: next } = await post<{ preview: BackupPreview }>({ action: "inspect", id });
+      setPreview(next);
+      // 会清掉 Key 的设置默认不恢复，由你自己勾选
+      setWithSettings(Boolean(next.settings && !next.settings.clearsKey));
+    });
+
+  const handleApply = async () => {
+    if (!preview) return;
+    const replaced = [...preview.personas, ...preview.groups].filter((i) => i.replaces).length;
+    const ok = await confirmDialog({
+      title: "用这份备份恢复？",
+      description: `${replaced > 0 ? `会整个替换 ${replaced} 个已有的角色或群，包括聊天记录。` : "不会替换已有的角色或群。"}换下来的旧数据保留 7 天，可以撤回。`,
+      confirmText: "恢复",
+      danger: replaced > 0,
+    });
+    if (!ok) return;
+    await run("正在恢复…", async () => {
+      await post({ action: "apply", id: preview.id, settings: withSettings });
+      // 页面上还是旧数据，整页重新加载
+      window.location.reload();
+    });
+  };
+
+  const handleUndo = async (item: RollbackInfo) => {
+    const ok = await confirmDialog({
+      title: item.reason === "restore" ? "撤回这次恢复？" : "重新换回这份数据？",
+      description: "会换回那时的角色、群和聊天。现在这份也会保留 7 天，可以再换回来。",
+      confirmText: "换回",
+      danger: true,
+    });
+    if (!ok) return;
+    await run("正在换回…", async () => {
+      await post({ action: "undo", id: item.id });
+      window.location.reload();
+    });
+  };
+
+  const busy = status !== "";
+  const mediaMb = summary ? Math.max(1, Math.round(summary.media.bytes / 1024 / 1024)) : 0;
+
+  return (
+    <div className="space-y-3 text-[var(--text-secondary)] leading-relaxed">
+      <p>
+        把{summary ? ` ${summary.personas} 个角色、${summary.groups} 个群` : "全部角色、群"}
+        和它们的聊天、记忆，连同设置存成一个文件。API Key、访问口令、已清空的聊天和导入时的原始聊天文件不在里面。
+      </p>
+      <p className="text-[var(--text-muted)]">备份文件没有加密，里面是完整的聊天内容，请放在只有你能看到的地方。</p>
+      {summary && summary.media.count > 0 && (
+        <label className="flex cursor-pointer items-center gap-2">
+          <input
+            type="checkbox"
+            checked={includeMedia}
+            onChange={(e) => setIncludeMedia(e.target.checked)}
+            className="h-4 w-4 accent-[var(--accent-teal)]"
+          />
+          包含图片（{summary.media.count} 张，约 {mediaMb} MB）
+        </label>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <a href={`/api/backup?media=${includeMedia ? 1 : 0}`} download className={buttonClass}>
+          下载备份
+        </a>
+        <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className={buttonClass}>
+          从备份恢复…
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".gz,.tgz,application/gzip"
+          aria-label="选择备份文件"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) void handleFile(file);
+          }}
+        />
+      </div>
+
+      <p role="status" className={status ? "text-[var(--text-muted)]" : "sr-only"}>
+        {status}
+      </p>
+      {error && (
+        <p role="alert" className="text-rose-600 dark:text-rose-400">
+          {error}
+        </p>
+      )}
+
+      {preview && (
+        <div className="space-y-3 rounded-2xl border border-[var(--border-strong)] p-4">
+          <p className="font-medium text-[var(--text-primary)]">
+            {preview.createdAt ? `${formatTime(preview.createdAt)} 的备份` : "备份内容"}
+          </p>
+          <ItemList title="角色与单聊" items={preview.personas} />
+          <ItemList title="群聊" items={preview.groups} />
+          <p>
+            {preview.includesMedia
+              ? `图片：新增 ${preview.media.added} 张${preview.media.replaced ? `，替换 ${preview.media.replaced} 张` : ""}。`
+              : "这份备份不含图片，本机没有的图片会显示不出来。"}
+            备份里没有的角色和群保持原样。
+          </p>
+          {preview.settings && (
+            <label className="flex cursor-pointer items-start gap-2">
+              <input
+                type="checkbox"
+                checked={withSettings}
+                onChange={(e) => setWithSettings(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent-teal)]"
+              />
+              <span className="min-w-0 break-words">
+                同时恢复设置（模型 {preview.settings.llmModel}，地址 {preview.settings.llmBaseUrl}）
+                {preview.settings.clearsKey && "。服务地址和现在不同，恢复后需要重新填写 API Key"}
+              </span>
+            </label>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy} onClick={() => void handleApply()} className={buttonClass}>
+              恢复
+            </button>
+            <button type="button" disabled={busy} onClick={discardPreview} className={buttonClass}>
+              不恢复了
+            </button>
+          </div>
+        </div>
+      )}
+
+      {rollbacks.length > 0 && (
+        <ul className="space-y-2">
+          {rollbacks.map((r) => (
+            <li key={r.id} className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {formatTime(Number(r.id))}
+                {r.reason === "restore" ? "恢复前的数据" : "撤回前的数据"}
+                {describe(r) && `（涉及 ${describe(r)}）`}，保留到 {formatTime(r.deleteAt)}
+              </span>
+              <button type="button" disabled={busy} onClick={() => void handleUndo(r)} className={buttonClass}>
+                换回
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

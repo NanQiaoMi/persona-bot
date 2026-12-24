@@ -1,5 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
+import { backupWorkDir, purgeExpiredBackupData } from '@/lib/backup/backup';
 import { GENERATED_MEDIA_DIR } from '@/lib/grok/image-generator';
 import { SAFE_MEDIA_FILENAME_RE, ensureThumbnail, thumbnailPathFor } from '@/lib/media/thumbnails';
 import { resolveDataRoot, storageRepo } from '@/lib/storage/repository';
@@ -81,7 +82,7 @@ export async function findReferencedMedia(names: Iterable<string>): Promise<Set<
   if (pending.size === 0) return referenced;
 
   const root = resolveDataRoot();
-  const skip = new Set([path.resolve(GENERATED_MEDIA_DIR), path.resolve(trashDir())]);
+  const skip = new Set([path.resolve(GENERATED_MEDIA_DIR), path.resolve(trashDir()), path.resolve(backupWorkDir())]);
   const visited = new Set<string>();
 
   const walk = async (dir: string): Promise<void> => {
@@ -206,7 +207,7 @@ export async function sweepMediaTrash(
 
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 
-/** 清理媒体回收目录，以及清空满 7 天的聊天。服务启动一分钟后跑一次，之后每小时一次；电脑关着时错过的，下次启动会补上 */
+/** 清理媒体回收目录、清空满 7 天的聊天，以及恢复备份时换下的旧数据。服务启动一分钟后跑一次，之后每小时一次；电脑关着时错过的，下次启动会补上 */
 export function startMediaTrashSweeper(): void {
   const store = globalThis as { __personabotMediaSweeper?: boolean };
   if (store.__personabotMediaSweeper) return;
@@ -218,6 +219,11 @@ export function startMediaTrashSweeper(): void {
         if (purged) console.info(`[history] 彻底删除 ${purged} 份清空满 7 天的聊天`);
       })
       .catch((err) => console.warn('[history] 本次清理已跳过：', err))
+      .then(() => purgeExpiredBackupData())
+      .then((purged) => {
+        if (purged) console.info(`[backup] 彻底删除 ${purged} 份满 7 天的恢复前旧数据`);
+      })
+      .catch((err) => console.warn('[backup] 本次清理已跳过：', err))
       .then(() => sweepMediaTrash())
       .then(({ restored, deleted }) => {
         if (restored.length || deleted.length) {
