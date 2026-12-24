@@ -25,9 +25,6 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 
-# 安装Python（用于解析器）
-RUN apk add --no-cache python3 py3-pip
-
 # 创建非root用户
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs
@@ -37,17 +34,9 @@ COPY --from=builder /app/public ./public
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 
-# 复制Python工具和Prompt
-COPY lib/ex-skill/tools ./lib/ex-skill/tools
-COPY lib/ex-skill/prompts ./lib/ex-skill/prompts
-
-# 安装Python依赖
-COPY lib/ex-skill/requirements.txt ./lib/ex-skill/requirements.txt
-RUN pip3 install --no-cache-dir -r lib/ex-skill/requirements.txt
-
-# 创建必要目录
-RUN mkdir -p uploads exes backups
-RUN chown -R nextjs:nodejs uploads exes backups
+# 创建数据目录（角色与聊天在 exes，设置与图片在 .data）
+RUN mkdir -p exes .data
+RUN chown -R nextjs:nodejs exes .data
 
 USER nextjs
 
