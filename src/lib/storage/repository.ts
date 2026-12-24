@@ -464,7 +464,7 @@ export class UnifiedStorageRepository {
 
   /**
    * 原始聊天语料包的本地路径（exes/{slug}/corpus.json）。
-   * 语料只存本机：不进灵魂包导出、不进快照、不进 MongoDB。
+   * 语料只存本机：不进灵魂包导出、不进快照。
    */
   getCorpusPath(slug: string): string {
     return path.join(this.getPersonaDir(slug), 'corpus.json');

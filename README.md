@@ -85,17 +85,25 @@ npm run dev:lan
 | `LLM_MODEL` | 默认对话模型 | `gpt-5.6` |
 | `PERSONABOT_DATA_ROOT` | 自定义本地数据根目录（覆盖 `exes/` 与 `.data/` 位置） | 项目根目录 |
 | `PERSONABOT_ACCESS_CODE` | 访问口令（至少 6 位）；设置后所有设备都要先输入 | 空（仅本机可访问） |
-| `MONGODB_URI` | 可选 MongoDB 连接串（仅账号登录体系等数据库路由使用；角色/对话统一仓储当前以本地文件 `exes/` + `.data/` 为主） | 空（纯本地存储） |
 | `TAVILY_API_KEY` / `SERPER_API_KEY` | 可选高精度联网搜索 Key | 免 Key 公开检索 |
-| `JWT_SECRET` / `ENCRYPTION_KEY` | 启用账号登录体系时的签名与加密密钥 | — |
+| `ENCRYPTION_KEY` | 用来加密保存在本机的 API Key | 空（明文保存在本机） |
 
 ### Docker 部署（可选）
 
 ```bash
 cp .env.example .env
 # 按需编辑 .env
+mkdir -p exes .data
 npm run docker:prod
 ```
+
+角色、聊天与设置保存在 `exes/` 和 `.data/`。容器以 UID 1001 的普通用户运行，**Linux 主机**需先让它能写这两个目录，否则保存会失败：
+
+```bash
+sudo chown -R 1001:1001 exes .data
+```
+
+之后若要改回直接用 `npm run` 启动，再把这两个目录的所有者换回自己。
 
 ## 项目结构
 
@@ -150,7 +158,7 @@ npm run build                          # 构建 Next.js 生产版本
 
 - **全栈框架**: Next.js 16 (App Router) + React 19 + TypeScript 5
 - **样式**: Tailwind CSS v4 + CSS Variables（深空暗色 / 清爽亮色双主题）
-- **存储**: 本地结构化文件仓储为主（`exes/` + `.data/`；`MONGODB_URI` 仅用于账号体系等可选 MongoDB 路由）
+- **存储**: 本地结构化文件（`exes/` + `.data/`）
 - **测试与 CI**: Vitest + ESLint + TypeScript + GitHub Actions
 
 ## 许可证

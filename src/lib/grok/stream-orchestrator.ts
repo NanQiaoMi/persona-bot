@@ -68,6 +68,7 @@ import {
   UpstreamLlmError,
   classifyUpstreamError,
   degradedNoticeForReason,
+  keptReplyNotice,
   type DegradedReason,
 } from '@/lib/llm/upstream-error';
 import { buildLlmHeaders, resolveLlmConfig, type ChatMessageContentPart } from '@/lib/llm/client';
@@ -1230,13 +1231,14 @@ export async function executeGrokChatTurn(
       if (isLatestTurn) oldReplies = repliesToReplace(stored);
     }
   }
+  // 没连上模型、只有离线话术时：不拿它换掉原来的真回复
+  const keepsOldReplyOffline = () => oldReplies.length > 0 && !oldReplies.some((m) => m.isDemoMode);
   const saveReply = async (message: ConversationMessage) => {
     if (oldReplies.length === 0) {
       await storageRepo.appendMessages(channelPersona.slug, [message]);
       return;
     }
-    // 这次没连上模型、只有离线话术：不拿它换掉原来的真回复
-    if (isDemoMode && !oldReplies.some((m) => m.isDemoMode)) return;
+    if (isDemoMode && keepsOldReplyOffline()) return;
     const ids = oldReplies.map((m) => m.id);
     oldReplies = [];
     await storageRepo.replaceReplies(channelPersona.slug, ids, [message]);
@@ -1514,7 +1516,11 @@ export async function executeGrokChatTurn(
         message: degradedNoticeForReason(degradedReason, llm),
       };
       req.onDegraded?.(degraded);
-      onEvent?.({ type: 'degraded', ...degraded });
+      onEvent?.({
+        type: 'degraded',
+        ...degraded,
+        message: keepsOldReplyOffline() ? keptReplyNotice(degraded.message) : degraded.message,
+      });
       rawModelOutput = synthesizePersonaAwareFallback(
         persona,
         lastUserText,

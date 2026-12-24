@@ -1,3 +1,4 @@
+import { keptReplyNotice } from '@/lib/llm/upstream-error';
 import { withQuoteContext } from '@/lib/chat/quote';
 import {
   ChatTurnRequest,
@@ -267,11 +268,18 @@ export async function executeMasterBotTurn(
     throwIfStopped(req.signal);
   }
 
-  // 一个助手都没连上模型：说清楚原因，否则看起来像什么都没发生
-  if (liveCount === 0 && degraded) onEvent?.({ type: 'degraded', ...degraded });
-
   // 重试时一个助手都没连上模型：保留原来的汇总，不拿离线话术换掉它
   const previousSummary = oldReplies.find((m) => m.interBotReports?.length);
+
+  // 一个助手都没连上模型：说清楚原因，否则看起来像什么都没发生
+  if (liveCount === 0 && degraded) {
+    onEvent?.({
+      type: 'degraded',
+      ...degraded,
+      message: previousSummary ? keptReplyNotice(degraded.message) : degraded.message,
+    });
+  }
+
   if (liveCount === 0 && previousSummary) return resendExisting(previousSummary);
 
   onEvent?.({

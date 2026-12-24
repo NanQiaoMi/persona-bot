@@ -28,7 +28,7 @@ function badRequest(message: string) {
 }
 
 /**
- * 只做解析，不落盘、不依赖 MongoDB / 登录态。
+ * 只做解析，不落盘。
  * 支持 multipart/form-data（字段 file）或 JSON { text, filename }。
  */
 export async function POST(request: Request) {

@@ -70,11 +70,18 @@ export function classifyUpstreamError(err: unknown, signal?: AbortSignal): Degra
   return 'upstream_error';
 }
 
+const OFFLINE_SUFFIX = '这次先用离线回复顶上。';
+
+/** 重新生成没成功、原来的回复会留着时，改用这句结尾，免得让人以为原回复被换掉了 */
+export function keptReplyNotice(notice: string): string {
+  return notice.replace(OFFLINE_SUFFIX, '原来的回复还在，没有改动。');
+}
+
 export function degradedNoticeForReason(
   reason: DegradedReason,
   llm: { baseUrl: string; model: string; isLocalGateway: boolean }
 ): string {
-  const suffix = '这次先用离线回复顶上。';
+  const suffix = OFFLINE_SUFFIX;
   switch (reason) {
     case 'no_key':
       return '当前未配置模型 API Key，正在使用离线演示模式回复';

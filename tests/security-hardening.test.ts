@@ -1,9 +1,7 @@
 import fs from 'fs/promises';
 import path from 'path';
-import jwt from 'jsonwebtoken';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { encryptSecret, decryptSecret, isEncryptedSecret, maskSecret } from '@/lib/auth/crypto';
-import { generateToken, verifyToken } from '@/lib/auth/jwt';
 import {
   canReuseStoredKeyForUrl,
   validateOutboundGatewayUrl,
@@ -47,35 +45,6 @@ describe('SEC-02: crypto.ts encrypt/decrypt roundtrip', () => {
     expect(maskSecret(plain)).toBe('sk-***1234');
     expect(maskSecret('short')).toBe('******');
     expect(maskSecret('')).toBe('');
-  });
-});
-
-describe('SEC-02: jwt.ts fail-fast & no hardcoded default secret', () => {
-  it('rejects tokens forged with the old hardcoded default secret', () => {
-    delete process.env.JWT_SECRET;
-    const forged = jwt.sign(
-      { userId: 'attacker', username: 'evil', role: 'admin' },
-      'your-default-secret-change-this',
-      { expiresIn: '1h' }
-    );
-    expect(() => verifyToken(forged)).toThrow();
-  });
-
-  it('throws fail-fast in production when JWT_SECRET is missing or placeholder', () => {
-    (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
-    delete process.env.JWT_SECRET;
-    expect(() =>
-      generateToken({ userId: 'u1', username: 'alice', role: 'user' })
-    ).toThrow(/JWT_SECRET/);
-
-    process.env.JWT_SECRET = 'your-default-secret-change-this';
-    expect(() =>
-      generateToken({ userId: 'u1', username: 'alice', role: 'user' })
-    ).toThrow(/JWT_SECRET/);
-
-    process.env.JWT_SECRET = 'prod-strong-random-jwt-secret-value';
-    const token = generateToken({ userId: 'u1', username: 'alice', role: 'user' });
-    expect(verifyToken(token)).toMatchObject({ userId: 'u1', username: 'alice', role: 'user' });
   });
 });
 
@@ -272,18 +241,15 @@ describe('SEC-04: /api/media/[filename] uses private Cache-Control', () => {
 });
 
 describe('STO-01: /api/health honest storage mode & unified /api/personas/[slug]/switch', () => {
-  it('health endpoint does not falsely report hybrid-local-mongo when MONGODB_URI is set', async () => {
-    process.env.MONGODB_URI = 'mongodb://127.0.0.1:27017/fake-db';
+  it('health endpoint reports local storage', async () => {
     const res = await getHealth();
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.storageMode).toBe('local-unified');
     expect(json.storage.mode).toBe('local-unified');
-    expect(json.storage.mode).not.toBe('hybrid-local-mongo');
-    expect(json.storage.mongoConfigured).toBe(true);
   });
 
-  it('personas/[slug]/switch uses unified storageRepo without requiring MongoDB', async () => {
+  it('personas/[slug]/switch uses unified storageRepo', async () => {
     const personas = await storageRepo.listPersonas();
     expect(personas.length).toBeGreaterThan(0);
     const slug = personas[0].slug;

@@ -13,42 +13,14 @@ services:
       # 只对本机开放；要让其他设备访问，设置 PERSONABOT_ACCESS_CODE 后改成 "3000:3000"
       - "127.0.0.1:3000:3000"
     environment:
-      - MONGODB_URI=mongodb://mongo:27017/personabot
-      - JWT_SECRET=${JWT_SECRET:-your-secret-key-change-this}
       - ENCRYPTION_KEY=${ENCRYPTION_KEY:-your-encryption-key-change-this}
       - LLM_API_KEY=${LLM_API_KEY}
       - PERSONABOT_ACCESS_CODE=${PERSONABOT_ACCESS_CODE:-}
       - LLM_BASE_URL=${LLM_BASE_URL:-https://api.openai.com/v1}
       - LLM_MODEL=${LLM_MODEL:-gpt-4-turbo}
-    depends_on:
-      mongo:
-        condition: service_healthy
     volumes:
-      - ./uploads:/app/uploads
       - ./exes:/app/exes
-      - ./backups:/app/backups
-    restart: unless-stopped
-    networks:
-      - personabot-network
-
-  # MongoDB数据库
-  mongo:
-    image: mongo:7
-    container_name: personabot-mongo
-    ports:
-      - "127.0.0.1:27017:27017"
-    environment:
-      - MONGO_INITDB_ROOT_USERNAME=${MONGO_USERNAME:-admin}
-      - MONGO_INITDB_ROOT_PASSWORD=${MONGO_PASSWORD:-password}
-      - MONGO_INITDB_DATABASE=personabot
-    volumes:
-      - mongo_data:/data/db
-      - ./mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js
-    healthcheck:
-      test: echo 'db.runCommand("ping").ok' | mongosh --quiet
-      interval: 10s
-      timeout: 5s
-      retries: 5
+      - ./.data:/app/.data
     restart: unless-stopped
     networks:
       - personabot-network
@@ -70,10 +42,6 @@ services:
       - personabot-network
     profiles:
       - production
-
-volumes:
-  mongo_data:
-    driver: local
 
 networks:
   personabot-network:

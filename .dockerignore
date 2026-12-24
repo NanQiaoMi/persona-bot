@@ -7,8 +7,10 @@ node_modules
 *.md
 .env
 .env.local
+.env.production
 .env.*.local
 uploads/*
 exes/*
+.data
 backups/*
-mongo_data/
+
