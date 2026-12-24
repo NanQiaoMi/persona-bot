@@ -19,7 +19,7 @@ PersonaBot v2.0 采用**纯 TypeScript 全栈内聚架构**，分为四层：
    - **增量追加与评测**：`/api/personas/[slug]/corpus` 支持先建自动快照再按时间+内容去重合并，仅对新增对话跑记忆 `map`、不重写人设主体且严格受 `baselineTraits ± 0.20` 护栏约束，并可随时一键删除本机 `corpus.json`；`eval/distill-fidelity.ts`（90% 蒸馏 / 10% 真实考题）与 `eval/persona-live-eval.ts` 提供纯规则还原度与 15 场景灵魂对抗评测。
    - `PersonaSpec` v2 在兼容 v1 Markdown 的基础上补充 `mind`（思维风格、防御机制、分歧态度、口是心非度、动态 Few-Shot 池）、`temperament`（脾气原型、烈度档位、雷区与哄法）、`baselineTraits` 初始锚点、`dailyRhythmOverride`（专属作息词表覆盖）、`peerRelations`（群聊熟人关系）与按角色隔离的 `userImpression`（「TA 眼中的你」）；`PUT /api/personas/[slug]` 使用 `mergePersonaSpecPatch` 安全深合并避免覆盖已学习数据。
 4. **统一存储仓储层（Unified Storage Repository）**：
-   - 以本地结构化文件库（`exes/{slug}/` + `.data/settings.json`）为默认零配置后端，自动初始化 4 款标杆角色并向下兼容已有 `exes/` 数据；当环境变量配置 `MONGODB_URI` 时自动无缝适配 MongoDB。
+   - 以本地结构化文件库（`exes/{slug}/` + `.data/settings.json`）为默认零配置后端，自动初始化 4 款标杆角色并向下兼容已有 `exes/` 数据。
 
 ## 2. 模块边界与数据流
 

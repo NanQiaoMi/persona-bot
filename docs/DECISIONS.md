@@ -89,3 +89,11 @@
 - **背景**：构建工具会分析直接引入的 `fs` / `path` 调用，把可能读到的文件都复制进 `.next/standalone`。数据路径是运行时拼的，它推算不出来，于是把 `exes/`、`.data/` 和整个项目都算了进去，部署或分享该目录会带出私人数据。
 - **决策**：`fs` / `path` 只从 `src/lib/node-io.ts` 取，构建工具便不再推算。两道防线：ESLint 禁止在 `src/` 里直接引入；`npm run build` 结束后由 `scripts/check-standalone.mjs` 按白名单核对产物，有多余文件就让构建失败。没有用 `outputFileTracingExcludes`，它对 `instrumentation` 不生效。
 - **后果**：以后若真要随产物带上某个项目内文件，需在 `next.config.ts` 用 `outputFileTracingIncludes` 写明，并加进白名单。`public/` 与 `.next/static/` 不会自动进产物，要按 Next 文档手动复制（Dockerfile 已这样做）。`.env` 与 `.env.production` 仍会被 Next 固定复制，构建时会提醒。
+
+## ADR-017: 移除旧账号系统与 MongoDB
+- **背景**：登录、注册、邀请码是多用户时期留下的，现在是单人本机使用，工作台不再调用它们。文档写着「配置 `MONGODB_URI` 时自动适配 MongoDB」，但角色和聊天一直只存本机文件，数据库只服务于旧账号。
+- **决策**：删除旧账号的页面、接口、数据模型和 `bcrypt`、`jsonwebtoken`、`mongoose` 依赖，以及无人调用的 `/api/chat` 和 `/api/personas/[slug]/emotion`。访问控制只靠访问口令（`src/lib/auth/access-code.ts`）。
+- **后果**：
+  - `src/lib/auth/crypto.ts` 与 `ENCRYPTION_KEY` 保留，用来加密存在本机的 API Key。
+  - Docker 配置同步去掉数据库和早已不存在的 Python 工具，并挂载 `.data/`。
+  - 以后若需要数据库，从仓储层重新设计，不恢复这套代码。
