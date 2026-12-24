@@ -43,6 +43,21 @@ async function finish(res: Response) {
   await vi.waitFor(() => expect(getInflight(`chat:${SLUG}`)).toBeFalsy(), { timeout: 8000 });
 }
 
+/** 读到「没连上模型」的提示为止 */
+async function degradedMessage(res: Response): Promise<string> {
+  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let text = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    text += value ?? '';
+    const line = text.split('\n').find((l, i, all) => l.includes('"type":"degraded"') && i < all.length - 1);
+    if (line || done) {
+      void reader.cancel();
+      return line ? JSON.parse(line.replace(/^data: /, '')).message : '';
+    }
+  }
+}
+
 const ids = async () => (await storageRepo.getConversation(SLUG, 0)).map((m) => m.id);
 
 beforeEach(async () => {
@@ -119,14 +134,20 @@ describe('重新生成', () => {
   it('连不上模型：离线话术不会换掉原来的真回复', async () => {
     upstream = 'down';
     await storageRepo.saveConversation(SLUG, [user, reply('a1')]);
-    await finish(await regenerate());
+    const res = await regenerate();
+    const notice = await degradedMessage(res.clone());
+    expect(notice).toContain('原来的回复还在');
+    expect(notice).not.toContain('顶上');
+    await finish(res);
     expect(await ids()).toEqual(['u1', 'a1']);
   });
 
   it('原来就是离线话术，再次离线时只留新的一份', async () => {
     upstream = 'down';
     await storageRepo.saveConversation(SLUG, [user, reply('a1', { isDemoMode: true })]);
-    await finish(await regenerate());
+    const res = await regenerate();
+    expect(await degradedMessage(res.clone())).toContain('离线回复顶上');
+    await finish(res);
     const after = await ids();
     expect(after).not.toContain('a1');
     expect(after.length).toBeGreaterThan(1);

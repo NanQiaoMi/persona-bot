@@ -71,9 +71,11 @@ describe('主控 Bot 重试', { timeout: 30_000 }, () => {
     const ts = nextTs();
     const first = await say('晚上吃什么', ts);
     live = false;
-    const events: Array<{ type: string }> = [];
+    const events: Array<{ type: string; message?: unknown }> = [];
     await say('晚上吃什么', ts, undefined, (e) => events.push(e));
-    expect(events.filter((e) => e.type === 'degraded')).toHaveLength(1);
+    const notices = events.filter((e) => e.type === 'degraded');
+    expect(notices).toHaveLength(1);
+    expect(notices[0].message).toContain('原来的回复还在');
     expect((await saved()).map((m) => m.id).slice(1)).toEqual([first.id]);
   });
 
