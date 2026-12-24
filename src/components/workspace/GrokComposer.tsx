@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { PERSONA_MODES } from "@/lib/grok/persona-modes";
 import { MessageQuote, PersonaMode, PersonaSummary } from "@/lib/storage/types";
+import { showToast } from "@/lib/ui/feedback";
+import { voiceInputProblem } from "@/lib/ui/voice-input";
 import BlobMascot, { getMascotConfigForPersona } from "./BlobMascot";
 import LineIcon from "./LineIcon";
 
@@ -35,6 +37,15 @@ interface GrokComposerProps {
   /** 正在引用的那句 */
   quote?: MessageQuote | null;
   onClearQuote?: () => void;
+}
+
+interface VoiceRecognition {
+  lang: string;
+  start: () => void;
+  stop: () => void;
+  onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+  onerror: (ev: { error: string }) => void;
+  onend: () => void;
 }
 
 /** 「@所有人」在候选列表里的占位项 */
@@ -73,6 +84,14 @@ export default function GrokComposer({
     string | undefined
   >(undefined);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const recognitionRef = useRef<VoiceRecognition | null>(null);
+  const valueRef = useRef(value);
+  const onChangeRef = useRef(onChange);
+  useEffect(() => {
+    valueRef.current = value;
+    onChangeRef.current = onChange;
+  });
+  useEffect(() => () => recognitionRef.current?.stop(), []);
   const textInputRef = useRef<HTMLTextAreaElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const plusBtnRef = useRef<HTMLButtonElement>(null);
@@ -218,47 +237,47 @@ export default function GrokComposer({
   };
 
   const handleVoiceInput = () => {
+    if (recognitionRef.current) {
+      recognitionRef.current.stop();
+      return;
+    }
     const win = window as unknown as {
-      SpeechRecognition?: new () => {
-        lang: string;
-        start: () => void;
-        onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onerror: () => void;
-        onend: () => void;
-      };
-      webkitSpeechRecognition?: new () => {
-        lang: string;
-        start: () => void;
-        onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onerror: () => void;
-        onend: () => void;
-      };
+      SpeechRecognition?: new () => VoiceRecognition;
+      webkitSpeechRecognition?: new () => VoiceRecognition;
     };
-
     const SpeechRecognitionCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
-
+    const showProblem = (code: string) => {
+      const problem = voiceInputProblem(code, window.isSecureContext);
+      if (problem) showToast(problem, "error");
+    };
     if (!SpeechRecognitionCtor) {
-      onChange(
-        value ? `${value} [语音输入：最近在忙啥呢？]` : "刚给你发了一条语音，快听听我在说啥～"
-      );
+      showProblem("unsupported");
       return;
     }
 
+    const finish = () => {
+      recognitionRef.current = null;
+      setIsRecording(false);
+    };
     try {
       const recognition = new SpeechRecognitionCtor();
       recognition.lang = "zh-CN";
-      setIsRecording(true);
       recognition.onresult = (event) => {
         const transcript = event.results?.[0]?.[0]?.transcript || "";
-        if (transcript) {
-          onChange(value ? `${value} ${transcript}` : transcript);
-        }
+        // 说话期间可能又打了字，接在最新内容后面
+        if (transcript) onChangeRef.current(valueRef.current ? `${valueRef.current} ${transcript}` : transcript);
       };
-      recognition.onerror = () => setIsRecording(false);
-      recognition.onend = () => setIsRecording(false);
+      recognition.onerror = (event) => {
+        finish();
+        showProblem(event.error);
+      };
+      recognition.onend = finish;
       recognition.start();
+      recognitionRef.current = recognition;
+      setIsRecording(true);
     } catch {
-      setIsRecording(false);
+      finish();
+      showProblem("unknown");
     }
   };
 
@@ -710,13 +729,13 @@ export default function GrokComposer({
             type="button"
             disabled={disabled}
             onClick={handleVoiceInput}
-            aria-label="语音输入"
+            aria-label={isRecording ? "结束语音输入" : "语音输入"}
             className={`w-9 h-9 rounded-full border flex items-center justify-center transition-interactive focus-ring shrink-0 cursor-pointer ${
               isRecording
                 ? "bg-rose-500/15 border-rose-500/35 text-rose-500 animate-pulse"
                 : "bg-[var(--surface-panel,var(--bg-secondary))] border-transparent hover:border-[var(--border-hairline,var(--border-subtle))] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-[0.94] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[var(--surface-panel,var(--bg-secondary))] disabled:hover:border-transparent disabled:active:scale-100"
             }`}
-            title="语音输入"
+            title={isRecording ? "结束语音输入" : "语音输入"}
           >
             <svg
               className="w-4 h-4"

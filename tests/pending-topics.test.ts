@@ -81,11 +81,17 @@ describe('extractPendingTopics: 时间词解析', () => {
     expect(extractOne('后天去拔牙').dueAt).toBe(localIso(27, 20));
   });
 
-  it('下个月 / 月底 -> +30 天 20:00', () => {
+  it('下个月 -> 下月最后一天 20:00', () => {
     const t = extractOne('下个月出差去上海');
     expect(t.label).toBe('出差去上海');
-    expect(t.dueAt).toBe(localIso(25, 20, 11));
+    expect(t.dueAt).toBe(localIso(31, 20, 11));
     expect(t.keywords).toEqual(expect.arrayContaining(['出差去上海', '出差', '上海']));
+  });
+
+  it('说了钟点 -> 开始后 2 小时再问', () => {
+    expect(extractOne('明天下午3点面试').dueAt).toBe(localIso(26, 17));
+    expect(extractOne('12月15号上午10点体检').dueAt).toBe(localIso(15, 12, 11));
+    expect(extractOne('月底交稿').dueAt).toBe(localIso(30, 20));
   });
 
   it('周末 / 这周末 -> 本周六 20:00', () => {

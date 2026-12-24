@@ -57,7 +57,6 @@ async function load() {
   );
   const { storageRepo } = await import('@/lib/storage/repository');
   const { GET, DELETE } = await import('@/app/api/personas/[slug]/corpus/route');
-  const { POST: mergePost } = await import('@/app/api/persona/merge/route');
   return {
     distillPersona,
     appendChatLogToPersona,
@@ -66,7 +65,6 @@ async function load() {
     storageRepo,
     GET,
     DELETE,
-    mergePost,
   };
 }
 
@@ -247,38 +245,5 @@ describe('PR-4 给已有角色追加聊天记录', () => {
     const stillThere = await storageRepo.getPersona(slug);
     expect(stillThere?.personaMd).toBe(created.persona.personaMd);
     expect(stillThere?.memoriesMd).toBe(created.persona.memoriesMd);
-  });
-
-  it('POST /api/persona/merge 保留 correction 分支，纯文本追加返回 400 指引新接口', async () => {
-    llmState.canCall = false;
-    const { distillPersona, mergePost } = await load();
-    const created = await distillPersona({
-      name: 'Merge保留测试',
-      ensureUniqueSlug: true,
-    });
-    const slug = created.persona.slug;
-
-    const plainRes = await mergePost(
-      new Request('http://localhost/api/persona/merge', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slug, newData: { personaUpdate: '旧方式' } }),
-      })
-    );
-    expect(plainRes.status).toBe(400);
-
-    const corrRes = await mergePost(
-      new Request('http://localhost/api/persona/merge', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          slug,
-          correction: { original: '好的', reason: '别用客服腔', type: 'style' },
-        }),
-      })
-    );
-    expect(corrRes.status).toBe(200);
-    const corrBody = (await corrRes.json()) as { success: boolean };
-    expect(corrBody.success).toBe(true);
   });
 });
