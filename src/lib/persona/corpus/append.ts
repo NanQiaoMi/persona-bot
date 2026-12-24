@@ -8,11 +8,13 @@ import { chatCompletion, resolveLlmConfig } from '@/lib/llm/client';
 import { filterParsedLogByDateRange } from '@/lib/persona/distiller';
 import { buildFingerprintFromLines, type StyleFingerprint } from '@/lib/persona/fingerprint';
 import { textSimilarity } from '@/lib/persona/learned';
+import { isForgotten } from '@/lib/persona/memory-items';
 import { memoryKey } from '@/lib/persona/memory-lifecycle';
 import { inferPersonaMind } from '@/lib/persona/mind';
 import { MEMORY_CHUNK_EXTRACT_PROMPT } from '@/lib/persona/prompts';
 import {
   ensurePersonaSpec,
+  type ForgottenMemory,
   type MemoryStat,
   type PersonaMindSpec,
   type PersonaTraitsSpec,
@@ -420,7 +422,8 @@ function readSectionLines(md: string, heading: string): string[] {
 function mergeGroundedMemories(
   existingMd: string,
   existingStats: Record<string, MemoryStat>,
-  newItems: ExtractedMemory[]
+  newItems: ExtractedMemory[],
+  forgotten?: ForgottenMemory[]
 ): { memoriesMd: string; memoryStats: Record<string, MemoryStat>; addedCount: number } {
   const existingLines = readSectionLines(existingMd, GROUNDED_MEMORY_HEADING);
   const nextStats = { ...existingStats };
@@ -436,7 +439,7 @@ function mergeGroundedMemories(
         (existing) =>
           memoryKey(existing) === key || textSimilarity(existing, line) >= 0.55
       );
-    if (dup) continue;
+    if (dup || isForgotten(item.event, forgotten)) continue;
     keptLines.push(line);
     nextStats[key] = {
       importance: Number((0.4 + (item.importance - 1) * 0.125).toFixed(2)),
@@ -449,7 +452,9 @@ function mergeGroundedMemories(
     return { memoriesMd: existingMd, memoryStats: existingStats, addedCount: 0 };
   }
 
-  const trimmedLines = keptLines.slice(-40);
+  // 超出上限丢最早的，标为重要的留下
+  let excess = keptLines.length - 40;
+  const trimmedLines = keptLines.filter((l) => excess <= 0 || nextStats[memoryKey(l)]?.pinned || excess-- <= 0);
   const nextMd = upsertSection(existingMd, GROUNDED_MEMORY_HEADING, trimmedLines);
   return { memoriesMd: nextMd, memoryStats: nextStats, addedCount };
 }
@@ -613,9 +618,16 @@ export async function appendChatLogToPersona(
   throwIfAborted(signal);
   const settings = await storageRepo.getSettings();
   const llm = resolveLlmConfig(settings);
-  let nextMemoriesMd = persona.memoriesMd;
+  // 只记下怎么改，保存时才作用到最新的记忆上：前面要几分钟，期间你可能删改过
+  let applyMemories: (
+    md: string,
+    stats: Record<string, MemoryStat>,
+    forgotten?: ForgottenMemory[]
+  ) => { memoriesMd: string; memoryStats: Record<string, MemoryStat> } = (memoriesMd, memoryStats) => ({
+    memoriesMd,
+    memoryStats,
+  });
   const spec = ensurePersonaSpec(persona.personaMd, persona.spec);
-  let nextMemoryStats: Record<string, MemoryStat> = { ...(spec.memoryStats || {}) };
   let isLiveLLM = false;
 
   if (merged.addedTargetCount === 0) {
@@ -681,9 +693,9 @@ export async function appendChatLogToPersona(
     }
 
     if (extractedItems.length > 0) {
-      const mergedMem = mergeGroundedMemories(nextMemoriesMd, nextMemoryStats, extractedItems);
-      nextMemoriesMd = mergedMem.memoriesMd;
-      nextMemoryStats = mergedMem.memoryStats;
+      const mergedMem = mergeGroundedMemories(persona.memoriesMd, spec.memoryStats ?? {}, extractedItems, spec.forgotten);
+      const items = extractedItems;
+      applyMemories = (md, stats, forgotten) => mergeGroundedMemories(md, stats, items, forgotten);
       endStage('memories', 'done', `新增合并 ${mergedMem.addedCount} 条共同记忆`);
     } else {
       const busiest = findBusiestDays(merged.newMessagesForMemory, isTarget);
@@ -703,7 +715,14 @@ export async function appendChatLogToPersona(
           (d) => `- [${d.day}] 聊了 ${d.count} 条${d.quote ? `，说过：「${d.quote}」` : ''}`
         ),
       ];
-      nextMemoriesMd = upsertSection(nextMemoriesMd, OFFLINE_APPEND_HEADING, summaryLines);
+      applyMemories = (md, stats, forgotten) => ({
+        memoriesMd: upsertSection(
+          md,
+          OFFLINE_APPEND_HEADING,
+          summaryLines.filter((l) => !isForgotten(l, forgotten))
+        ),
+        memoryStats: stats,
+      });
       endStage('memories', 'done', '已补充新增语料客观摘要');
     }
   }
@@ -783,7 +802,6 @@ export async function appendChatLogToPersona(
   const updatedRecord: PersonaRecord = {
     ...persona,
     personaMd: nextPersonaMd,
-    memoriesMd: nextMemoriesMd,
     spec: {
       ...spec,
       fingerprint,
@@ -791,12 +809,16 @@ export async function appendChatLogToPersona(
       baselineTraits,
       ...(nextMind ? { mind: nextMind } : {}),
       ...(nextImpression ? { userImpression: nextImpression } : {}),
-      memoryStats: nextMemoryStats,
     },
     updatedAt: new Date().toISOString(),
   };
 
-  const saved = await storageRepo.savePersona(updatedRecord);
+  const saved =
+    (await storageRepo.updatePersona(persona.slug, (fresh) => {
+      const forgotten = fresh.spec?.forgotten;
+      const { memoriesMd, memoryStats } = applyMemories(fresh.memoriesMd, fresh.spec?.memoryStats ?? {}, forgotten);
+      return { ...updatedRecord, memoriesMd, spec: { ...updatedRecord.spec!, memoryStats, forgotten } };
+    })) ?? updatedRecord;
   try {
     await saveCorpus(slug, mergedCorpus);
   } catch {

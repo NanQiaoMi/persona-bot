@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { describeDate, nextOccurrence, TITLE_MAX, type PersonaDate } from "@/lib/persona/dates";
 import { DATES_CHANGED } from "@/lib/ui/dates-changed";
 import { confirmDialog } from "@/lib/ui/feedback";
+import { cardClass, errorClass, inputClass, itemClass, linkClass, primaryClass, secondaryClass } from "./panel-styles";
 
 interface Draft {
   id?: string;
@@ -15,17 +16,6 @@ interface Draft {
   month: number;
   day: number;
 }
-
-const cardClass =
-  "p-3.5 rounded-2xl bg-[var(--surface-card,var(--bg-composer))] border border-[var(--border-hairline,var(--border-subtle))] shadow-[var(--active-row-shadow)] space-y-2.5 min-w-0";
-const primaryClass =
-  "py-1 px-2.5 rounded-full bg-[#18a999] hover:bg-[#149688] disabled:opacity-50 text-white text-[10.5px] font-medium transition-interactive focus-ring cursor-pointer";
-const secondaryClass =
-  "py-1 px-2.5 rounded-full bg-[var(--surface-card,var(--bg-composer))] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline,var(--border-subtle))] text-[10.5px] font-medium text-[var(--text-primary)] transition-interactive focus-ring cursor-pointer disabled:opacity-50";
-const linkClass =
-  "text-[#18a999] text-[10.5px] font-medium hover:opacity-80 transition-opacity focus-ring rounded cursor-pointer disabled:opacity-50";
-const inputClass =
-  "w-full min-w-0 px-2.5 py-1.5 rounded-xl bg-[var(--surface-card,var(--bg-composer))] border border-[var(--border-hairline,var(--border-subtle))] text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--border-strong)] focus-within-ring transition-surface";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const toLocalInput = (d: Date) =>
@@ -235,7 +225,7 @@ export default function DatesPanel({ slug, personaName }: { slug: string; person
         </p>
         {draft && !draft.id && form}
         {error && (
-          <p role="alert" className="px-2.5 py-1.5 rounded-xl bg-rose-500/[0.08] border border-rose-500/20 text-[10.5px] text-rose-500">
+          <p role="alert" className={errorClass}>
             {error}
           </p>
         )}
@@ -256,7 +246,7 @@ export default function DatesPanel({ slug, personaName }: { slug: string; person
                 ) : (
                   <li
                     key={d.id}
-                    className={`p-2.5 rounded-xl bg-[var(--surface-panel,var(--bg-secondary))] border border-[var(--border-hairline,var(--border-subtle))] ${d.doneAt ? "opacity-60" : ""}`}
+                    className={`${itemClass} ${d.doneAt ? "opacity-60" : ""}`}
                   >
                     <div className="text-[11.5px] font-medium text-[var(--text-primary)] break-words">{d.title}</div>
                     <div className="text-[10.5px] text-[var(--text-muted)] tabular-nums mt-0.5">

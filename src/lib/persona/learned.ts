@@ -27,6 +27,17 @@ export function textSimilarity(a: string, b: string): number {
   return inter / (A.size + B.size - inter);
 }
 
+/** 较短一句有多少出现在另一句里（0–1）；太短的不比，容易误判 */
+export function textContainment(a: string, b: string): number {
+  const A = bigrams(a);
+  const B = bigrams(b);
+  const min = Math.min(A.size, B.size);
+  if (min < 4) return 0;
+  let inter = 0;
+  for (const x of A) if (B.has(x)) inter += 1;
+  return inter / min;
+}
+
 export const SIMILARITY_THRESHOLD = 0.55;
 
 export function findSimilarItem(

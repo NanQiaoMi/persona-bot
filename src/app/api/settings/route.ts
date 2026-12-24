@@ -33,6 +33,7 @@ function sanitizeSettingsResponse(settings: RuntimeSettings) {
 
   return {
     ...settings,
+    aboutMe: undefined,
     llmApiKey: '',
     tavilyApiKey: '',
     serperApiKey: '',
@@ -69,6 +70,8 @@ export async function PUT(request: Request) {
     }
 
     const body = raw as Record<string, unknown>;
+    // 「关于我」只走自己的接口，免得设置页的旧表单盖掉授权
+    delete body.aboutMe;
     const parsed = parseSettingsFields(body);
     if ('error' in parsed) {
       return NextResponse.json({ success: false, error: parsed.error }, { status: 400 });

@@ -1,3 +1,4 @@
+import { parseAboutMe } from '@/lib/persona/about-me';
 import { parseBackgroundNotify } from '@/lib/proactive/background-notify';
 import { validateOutboundGatewayUrl } from '@/lib/security/url-guard';
 import type { RuntimeSettings } from '@/lib/storage/types';
@@ -104,6 +105,12 @@ export function parseSettingsFields(
     const parsed = parseBackgroundNotify(body.backgroundNotify);
     if (!parsed) return { error: '后台提醒的设置不正确' };
     patch.backgroundNotify = parsed;
+  }
+
+  if (body.aboutMe !== undefined) {
+    const parsed = parseAboutMe(body.aboutMe);
+    if (!parsed) return { error: '「关于我」的内容不正确' };
+    patch.aboutMe = parsed;
   }
 
   return { patch };

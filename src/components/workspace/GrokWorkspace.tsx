@@ -87,6 +87,7 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
   const {
     personas,
     displayPersona,
+    storePersona,
     handleSavePersonaPatch,
     handleAddCorrection,
     handleTriggerProactive,
@@ -480,6 +481,7 @@ handleRestoreHistory,
           onAddCorrection={inspectorAddCorrection}
           onTriggerProactive={inspectorTriggerProactive}
           onRefreshPersona={inspectorRefreshPersona}
+          onPersonaUpdated={storePersona}
           isRefiningReference={Boolean(
             activePersona && refiningRefSlugs[activePersona.slug]
           )}
