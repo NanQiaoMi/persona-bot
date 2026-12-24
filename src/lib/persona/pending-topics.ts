@@ -4,6 +4,7 @@
  *
  * 全部为纯函数：不做 IO，不调用 Date.now()，所有“现在”都由 now 参数决定。
  */
+import { parseSpokenDateTime } from './date-parse';
 
 export type PendingTopicStatus = 'open' | 'asked' | 'expired';
 
@@ -40,20 +41,12 @@ const SNIPPET_MAX = 40;
 const EXPIRE_AFTER_DUE_MS = 7 * DAY_MS;
 const DROP_AFTER_DUE_MS = 14 * DAY_MS;
 const MIN_ASK_DELAY_MS = 2 * HOUR_MS;
+/** 知道几点开始时，过多久算办完了 */
+const AFTER_EVENT_HOURS = 2;
 
 const CLAUSE_SPLIT = /[，。！？,.!?\n]|然后/;
 const PAST_MARKER = /昨天|昨晚|昨夜|前天|大前天|上周|上星期|上礼拜|上个|刚刚|刚才|刚(?!好)/;
 const NEGATION = /取消|不去|不考|不面|不搬|没去|没考|没面|别去|别考|不再/;
-const WEEKDAY_TO_JS_DAY: Record<string, number> = {
-  一: 1,
-  二: 2,
-  三: 3,
-  四: 4,
-  五: 5,
-  六: 6,
-  日: 0,
-  天: 0,
-};
 const SIMPLE_EVENT_WORDS = [
   '考研',
   '考试',
@@ -142,44 +135,16 @@ function isSkipped(clause: string, hit: EventHit): boolean {
   return false;
 }
 
-/** 在 now 所在日期上加 dayOffset 天，设为本地 hour 点整（用 Date 构造器处理跨月） */
-function atDay(now: Date, dayOffset: number, hour: number): Date {
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset, hour, 0, 0, 0);
-}
-
-/** 距离本周一过了几天（周一为 0，周日为 6） */
-function daysSinceMonday(now: Date): number {
-  return (now.getDay() + 6) % 7;
-}
-
-/** 从 now 起，下一个周 target（JS 星期序号）的日期偏移，周一为一周起点 */
-function nextWeekDayOffset(now: Date, jsDay: number): number {
-  const monFirstIndex = (jsDay + 6) % 7;
-  return 7 - daysSinceMonday(now) + monFirstIndex;
-}
-
-/** 从 now 起，严格晚于今天的下一个星期 jsDay 的偏移（今天就是该星期几则取下周） */
-function nextOccurrenceOffset(now: Date, jsDay: number): number {
-  return (jsDay - now.getDay() + 7) % 7 || 7;
-}
-
 /** 解析子句中的时间词，返回预计事件发生/结束时间；无时间词返回 null */
 function resolveDueAt(clause: string, now: Date): Date | null {
   if (/待会|一会儿|马上/.test(clause)) return new Date(now.getTime() + 2 * HOUR_MS);
-
-  let m = clause.match(/下(?:个)?(?:周|星期|礼拜)([一二三四五六日天])/);
-  if (m) return atDay(now, nextWeekDayOffset(now, WEEKDAY_TO_JS_DAY[m[1]]), 20);
-  if (/下(?:个)?(?:周|星期|礼拜)末/.test(clause)) return atDay(now, nextWeekDayOffset(now, 6), 20);
-  if (/下(?:个)?(?:周|星期|礼拜)/.test(clause)) return atDay(now, 7, 20);
-  if (/下个月|下月|月底/.test(clause)) return atDay(now, 30, 20);
-  if (/后天/.test(clause)) return atDay(now, 2, 20);
-  if (/明天|明早|明晚/.test(clause)) return atDay(now, 1, 20);
-
-  m = clause.match(/(?:这|本)?(?:周|星期|礼拜)([一二三四五六日天])/);
-  if (m) return atDay(now, nextOccurrenceOffset(now, WEEKDAY_TO_JS_DAY[m[1]]), 20);
-  if (/周末/.test(clause)) return atDay(now, (6 - now.getDay() + 7) % 7, 20);
-  if (/今天|今晚|今早|今儿|晚上|下午/.test(clause)) return atDay(now, 0, 23);
-  return null;
+  const when = parseSpokenDateTime(clause, now);
+  if (!when) return null;
+  const { day, clock } = when;
+  const at = (hour: number, minute = 0) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute);
+  // 说了钟点就等事情办完再问；没说的，当天的事留到深夜，其他日子按晚上算
+  if (clock) return at(clock.hour + AFTER_EVENT_HOURS, clock.minute);
+  return at(day.toDateString() === now.toDateString() && !/周末|[底末]|[号日]/.test(clause) ? 23 : 20);
 }
 
 /**

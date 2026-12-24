@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { BackupPreview, PreviewItem, RollbackInfo } from "@/lib/backup/backup";
+import { DamagedFileList, fetchDamagedFiles } from "@/components/workspace/DataDamageNotice";
+import type { DamagedFile } from "@/lib/storage/damaged-files";
 import { confirmDialog } from "@/lib/ui/feedback";
 
 interface Summary {
@@ -65,10 +67,14 @@ export default function BackupPanel() {
   const [error, setError] = useState("");
   const [preview, setPreview] = useState<BackupPreview | null>(null);
   const [withSettings, setWithSettings] = useState(false);
+  const [damaged, setDamaged] = useState<DamagedFile[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let active = true;
+    fetchDamagedFiles()
+      .then((files) => active && setDamaged(files))
+      .catch(() => {});
     call<{ summary: Summary; rollbacks: RollbackInfo[] }>()
       .then((data) => {
         if (!active) return;
@@ -159,6 +165,12 @@ export default function BackupPanel() {
         和它们的聊天、记忆，连同设置存成一个文件。API Key、访问口令、已清空的聊天和导入时的原始聊天文件不在里面。
       </p>
       <p className="text-[var(--text-muted)]">备份文件没有加密，里面是完整的聊天内容，请放在只有你能看到的地方。</p>
+      {damaged.length > 0 && (
+        <div className="space-y-2 rounded-2xl border border-[var(--border-strong)] p-4">
+          <p className="font-medium text-[var(--text-primary)]">损坏的数据文件</p>
+          <DamagedFileList files={damaged} />
+        </div>
+      )}
       {summary && summary.media.count > 0 && (
         <label className="flex cursor-pointer items-center gap-2">
           <input

@@ -15,6 +15,7 @@ import CreateGroupModal from "./CreateGroupModal";
 import AvatarPickerModal from "./AvatarPickerModal";
 import CommandPalette from "./CommandPalette";
 import ImportModal from "@/components/ImportModal";
+import DataDamageNotice from "./DataDamageNotice";
 import SettingsModal from "@/components/settings/SettingsModal";
 import { useChatChannel } from "./hooks/useChatChannel";
 import { useDrafts } from "./hooks/useDrafts";
@@ -571,6 +572,7 @@ handleRestoreHistory,
         isOpen={showSettings}
         onClose={() => setShowSettings(false)}
       />
+      <DataDamageNotice checkKey={activeGroupId ?? activeSlug} />
     </div>
     </>
   );

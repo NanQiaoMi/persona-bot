@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { fs, path } from '@/lib/node-io';
 import { decryptSecret, encryptSecret } from '@/lib/auth/crypto';
+import { listDamagedFiles, type DamagedFile } from '@/lib/storage/damaged-files';
 import { messagePreviewText } from '@/lib/chat/preview';
 import type { OutreachState } from '@/lib/proactive/scheduler';
 import {
@@ -470,6 +471,13 @@ export class UnifiedStorageRepository {
     return path.join(this.getPersonaDir(slug), 'corpus.json');
   }
 
+  /** 读取时发现损坏、已改名留存的数据文件 */
+  async listDamagedFiles(): Promise<DamagedFile[]> {
+    return listDamagedFiles({ exesDir: this.baseDir, dataDir: this.dataDir }, async (kind, id) =>
+      (kind === 'persona' ? await this.getPersona(id) : await this.getGroup(id))?.name
+    );
+  }
+
   private getSnapshotsDir(slug: string): string {
     return path.join(this.getPersonaDir(slug), 'snapshots');
   }
@@ -482,7 +490,21 @@ export class UnifiedStorageRepository {
       const dir = this.getPersonaDir(preset.slug);
       const metaPath = path.join(dir, 'meta.json');
       if (!(await fileExists(metaPath))) {
-        await this.savePersona(preset);
+        // 资料文件损坏被移走时，人设和记忆还在：只补回资料，不用出厂内容覆盖
+        const kept = await this.readPersonaFiles(preset.slug);
+        await this.savePersona(
+          kept
+            ? {
+                ...preset,
+                personaMd: kept.personaMd || preset.personaMd,
+                memoriesMd: kept.memoriesMd || preset.memoriesMd,
+                aiProfileMd: kept.aiProfileMd || preset.aiProfileMd,
+                emotionState: kept.emotionState,
+                corrections: kept.corrections,
+                spec: kept.spec,
+              }
+            : preset
+        );
       }
 
       const defaultAssets = BUILTIN_PRESET_SCENE_ASSETS[preset.slug];
@@ -547,6 +569,10 @@ export class UnifiedStorageRepository {
 
   async getPersona(slug: string): Promise<PersonaRecord | null> {
     await this.ensurePresetsSeeded();
+    return this.readPersonaFiles(slug);
+  }
+
+  private async readPersonaFiles(slug: string): Promise<PersonaRecord | null> {
     const safeSlug = sanitizeSlug(slug);
     const dir = this.getPersonaDir(safeSlug);
 
