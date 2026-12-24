@@ -1,5 +1,4 @@
-import fs from 'fs/promises';
-import path from 'path';
+import { fs, path } from '@/lib/node-io';
 import type { ConversationMessage } from '@/lib/storage/types';
 
 /**

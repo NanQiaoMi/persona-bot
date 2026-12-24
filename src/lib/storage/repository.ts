@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import fs from 'fs/promises';
+import { fs, path } from '@/lib/node-io';
 import { decryptSecret, encryptSecret } from '@/lib/auth/crypto';
 import { messagePreviewText } from '@/lib/chat/preview';
 import type { OutreachState } from '@/lib/proactive/scheduler';
@@ -14,7 +14,6 @@ import {
   type ClearedHistory,
   setAsideHistory,
 } from '@/lib/storage/history-archive';
-import path from 'path';
 import {
   BUILTIN_PRESET_SCENE_ASSETS,
   BUILTIN_PRESETS,
@@ -63,13 +62,12 @@ export function inferSnapshotKind(snap: Pick<PersonaSnapshot, 'kind' | 'reason'>
 export function resolveDataRoot(): string {
   const override = process.env.PERSONABOT_DATA_ROOT?.trim();
   return override
-    ? path.resolve(/*turbopackIgnore: true*/ override)
-    : // 写成 globalThis.process：直接写 process.cwd() 会被构建工具推算成整个项目目录，把无关文件算进产物
-      globalThis.process.cwd();
+    ? path.resolve(override)
+    : process.cwd();
 }
 
-const EXES_DIR = path.join(/*turbopackIgnore: true*/ resolveDataRoot(), 'exes');
-const DATA_DIR = path.join(/*turbopackIgnore: true*/ resolveDataRoot(), '.data');
+const EXES_DIR = path.join(resolveDataRoot(), 'exes');
+const DATA_DIR = path.join(resolveDataRoot(), '.data');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 
 export const DEFAULT_RUNTIME_SETTINGS: RuntimeSettings = {

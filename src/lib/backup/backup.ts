@@ -6,9 +6,7 @@
  * 换下来的旧数据移进回退区，7 天内可以撤回。备份里没有的角色和群保持原样，不会被删。
  */
 import crypto from 'crypto';
-import { createReadStream } from 'fs';
-import fs from 'fs/promises';
-import path from 'path';
+import { createReadStream, fs, path } from '@/lib/node-io';
 import { pipeline, Readable } from 'stream';
 import { createGunzip, createGzip } from 'zlib';
 import { BackupFormatError, readTar, TAR_END, tarEntry } from '@/lib/backup/tar';

@@ -6,6 +6,7 @@
     "dev": "next dev -H 127.0.0.1",
     "dev:lan": "node scripts/lan.mjs dev",
     "build": "next build",
+    "postbuild": "node scripts/check-standalone.mjs",
     "start": "next start -H 127.0.0.1",
     "start:lan": "node scripts/lan.mjs start",
     "lint": "eslint",
