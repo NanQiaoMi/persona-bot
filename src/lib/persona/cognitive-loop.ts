@@ -120,6 +120,7 @@ export async function runDeepCognitivePass(
       llm,
       [{ role: 'user', content: prompt }],
       {
+        purpose: 'chat',
         temperature: 0.55,
         maxTokens: 200,
         timeoutMs: options.timeoutMs ?? 2500,

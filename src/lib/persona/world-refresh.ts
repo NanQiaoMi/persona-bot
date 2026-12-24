@@ -12,6 +12,7 @@ import {
   mergeWorldMentions,
   type WorldMention,
 } from '@/lib/persona/world';
+import { runInBackground } from '@/lib/usage/usage-log';
 import { storageRepo } from '@/lib/storage/repository';
 import type { ConversationMessage, WorldEntryKind, WorldState } from '@/lib/storage/types';
 
@@ -103,8 +104,9 @@ export async function refreshWorld(params: {
   let mentions: WorldMention[] = [];
   if (params.llm?.canCall) {
     try {
-      const raw = await chatCompletion(
-        params.llm,
+      const { llm } = params;
+      const raw = (await runInBackground('world', await storageRepo.getSettings(), () => chatCompletion(
+        llm,
         [
           {
             role: 'user',
@@ -116,8 +118,8 @@ export async function refreshWorld(params: {
             }),
           },
         ],
-        { temperature: 0.2, timeoutMs: 25_000 }
-      );
+        { purpose: 'world', background: true, temperature: 0.2, timeoutMs: 25_000 }
+      ))) ?? '';
       const lastAssistant = [...fresh].reverse().find((m) => m.role === 'assistant');
       mentions = parseWorldMentions(raw, {
         type: momentText && !lastAssistant ? 'moment' : 'chat',

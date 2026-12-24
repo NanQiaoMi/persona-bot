@@ -147,7 +147,7 @@ async function runScenario(
         { role: 'system', content: systemPrompt },
         { role: 'user', content: scenario.userMessage },
       ],
-      { temperature: 0.72, timeoutMs: 45000 }
+      { purpose: 'test', temperature: 0.72, timeoutMs: 45000 }
     );
   }
 

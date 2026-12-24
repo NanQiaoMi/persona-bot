@@ -1,5 +1,6 @@
 import { parseAboutMe } from '@/lib/persona/about-me';
 import { parseBackgroundNotify } from '@/lib/proactive/background-notify';
+import { parseBackgroundLimits } from '@/lib/usage/types';
 import { validateOutboundGatewayUrl } from '@/lib/security/url-guard';
 import type { RuntimeSettings } from '@/lib/storage/types';
 
@@ -105,6 +106,12 @@ export function parseSettingsFields(
     const parsed = parseBackgroundNotify(body.backgroundNotify);
     if (!parsed) return { error: '后台提醒的设置不正确' };
     patch.backgroundNotify = parsed;
+  }
+
+  if (body.backgroundLimits !== undefined) {
+    const parsed = parseBackgroundLimits(body.backgroundLimits);
+    if (!parsed) return { error: '后台调用的设置不正确' };
+    patch.backgroundLimits = parsed;
   }
 
   if (body.aboutMe !== undefined) {

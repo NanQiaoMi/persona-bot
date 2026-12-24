@@ -32,6 +32,7 @@ import {
   STYLE_LOOP_HEADING,
   type UserImpression,
 } from '@/lib/persona/spec';
+import { runInBackground } from '@/lib/usage/usage-log';
 import { storageRepo } from '@/lib/storage/repository';
 import { PersonaRecord, SnapshotKind } from '@/lib/storage/types';
 
@@ -217,6 +218,8 @@ export async function consolidatePersonaEvolution(
     force?: boolean;
     reason?: string;
     snapshotKind?: SnapshotKind;
+    /** 后台自动触发：受「后台调用」的开关和每日上限约束，超出时只用本机规则整理 */
+    auto?: boolean;
     /** 自动触发时记录的用户轮次游标（持久化，重启不重复整理） */
     userTurnCursor?: number;
   }
@@ -311,7 +314,7 @@ ${correctionsText || '无'}
 近期对话：
 ${transcript}`;
 
-      const content = await chatCompletion(
+      const ask = () => chatCompletion(
         llm,
         [
           {
@@ -320,8 +323,9 @@ ${transcript}`;
           },
           { role: 'user', content: prompt },
         ],
-        { temperature: 0.3, timeoutMs: 35000 }
+        { purpose: 'memory', background: options?.auto, temperature: 0.3, timeoutMs: 35000 }
       );
+      const content = (options?.auto ? await runInBackground('memory', settings, ask) : await ask()) ?? '';
       const parsed = parseJsonFromLlmOutput<{
         memories?: unknown[];
         habits?: unknown[];
@@ -670,6 +674,7 @@ export async function runAutoEvolutionIfDue(
     const res = await consolidatePersonaEvolution(slug, {
       reason: `第 ${userTurnCount} 轮自动记忆与风格自省`,
       snapshotKind: 'auto',
+      auto: true,
       userTurnCursor: userTurnCount,
     });
     return res.evolved;

@@ -663,7 +663,7 @@ export async function appendChatLogToPersona(
                   },
                   { role: 'user', content: chunk.text },
                 ],
-                { temperature: 0.3, timeoutMs: MEMORY_MAP_TIMEOUT_MS, signal }
+                { purpose: 'distill', temperature: 0.3, timeoutMs: MEMORY_MAP_TIMEOUT_MS, signal }
               ),
             {
               concurrency: MEMORY_MAP_CONCURRENCY,

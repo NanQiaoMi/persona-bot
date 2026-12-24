@@ -132,6 +132,7 @@ export async function synthesizeInnerThought(
   if (!llm.canCall) return '';
   try {
     const raw = await chatCompletion(llm, [{ role: 'user', content: buildInnerThoughtPrompt(input) }], {
+      purpose: 'chat',
       temperature: 0.85,
       timeoutMs: options.timeoutMs ?? 12_000,
       signal: options.signal,

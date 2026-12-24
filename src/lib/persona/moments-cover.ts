@@ -121,7 +121,7 @@ export async function buildCoverSceneFromPersona(
           content: `角色资料：\n${personaCoverBrief(persona)}\n\n请为 TA 设计朋友圈封面画面。`,
         },
       ],
-      { temperature: 0.85, timeoutMs: 30000, maxTokens: 400 }
+      { purpose: 'moments', temperature: 0.85, timeoutMs: 30000, maxTokens: 400 }
     );
     const parsed = parseJsonFromLlmOutput<{ scene?: string; mood?: string }>(raw);
     const scene = cleanAppearanceText(parsed?.scene || '');
@@ -187,6 +187,7 @@ async function runCoverGeneration(slug: string, force: boolean): Promise<Moments
   const imageModel = settings.imageModel || process.env.IMAGE_MODEL || 'gpt-image-2.6';
 
   const baseParams = {
+    purpose: 'moments' as const,
     kind: 'photo' as const,
     caption,
     personaName: persona.name,

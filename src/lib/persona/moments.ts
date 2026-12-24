@@ -14,6 +14,7 @@ import {
   matchSceneAssetForCaption,
 } from '@/lib/persona/scene-assets';
 import { linkPhotoToWorld } from '@/lib/persona/world-refresh';
+import { runInBackground } from '@/lib/usage/usage-log';
 import { storageRepo } from '@/lib/storage/repository';
 import { isNearDuplicateMoment } from '@/lib/persona/moment-dedupe';
 import {
@@ -440,6 +441,8 @@ export async function generateNewMomentPost(
     hint?: string;
     /** 模型不可用时是否允许用离线文案（自动发布时为 false：宁可不发，也不发千篇一律的内容） */
     allowOfflineTemplate?: boolean;
+    /** 后台自动发布 */
+    background?: boolean;
   }
 ): Promise<{ post: MomentPost; posts: MomentPost[] }> {
   const [persona, allPersonas, settings, recentMsgs, sceneAssets, existingPosts] = await Promise.all([
@@ -515,7 +518,7 @@ ${recentContents.length ? `你最近已经发过（这次换个内容，别重�
           },
           { role: 'user', content: prompt },
         ],
-        { temperature: 0.85, timeoutMs: 25000 }
+        { purpose: 'moments', background: options?.background, temperature: 0.85, timeoutMs: 25000 }
       );
       const parsed = parseJsonFromLlmOutput<Partial<typeof draft>>(raw);
       if (
@@ -580,6 +583,8 @@ ${recentContents.length ? `你最近已经发过（这次换个内容，别重�
   let imageUrl: string | undefined;
   try {
     const mediaRes = await generatePersonaMedia({
+      purpose: 'moments',
+      background: options?.background,
       kind: 'photo',
       caption: draft.imagePrompt,
       personaName: persona.name,
@@ -737,7 +742,7 @@ export async function addUserMomentCommentAndReply(
             content: `你发的朋友圈：「${targetPost.content}」\n对方的评论：「${clean}」\n请以本人性格简短自然回复对方：`,
           },
         ],
-        { temperature: 0.85, timeoutMs: 20000 }
+        { purpose: 'moments', temperature: 0.85, timeoutMs: 20000 }
       );
       replyText = raw.replace(/^["'「]|["'」]$/g, '').trim().slice(0, 120);
     } catch {
@@ -917,8 +922,11 @@ export async function maybeAutoPublishMoment(
     });
     if (!decision.due) return false;
 
-    await generateNewMomentPost(slug, { hint: decision.hint, allowOfflineTemplate: false });
-    return true;
+    const { hint } = decision;
+    const posted = await runInBackground('moments', await storageRepo.getSettings(), () =>
+      generateNewMomentPost(slug, { hint, allowOfflineTemplate: false, background: true })
+    );
+    return Boolean(posted);
   } catch {
     return false;
   } finally {
