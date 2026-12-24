@@ -117,6 +117,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       ...result,
+      name: persona.name,
       message,
     });
   } catch (error) {

@@ -6,6 +6,7 @@ import {
   LOCAL_GATEWAY_BASE_URL,
   LOCAL_IMAGE_MODELS,
 } from "@/lib/grok/models";
+import BackgroundNotifyFields from "./BackgroundNotifyFields";
 import BackupPanel from "./BackupPanel";
 import MediaCleanupPanel from "./MediaCleanupPanel";
 import { inferProvider } from "@/lib/settings/endpoint";
@@ -719,6 +720,14 @@ export default function SettingsModal({
           <div className="space-y-2">
             <h4 className="font-semibold text-[var(--text-primary)]">5. 备份与恢复</h4>
             <BackupPanel />
+          </div>
+
+          <div className="space-y-2">
+            <h4 className="font-semibold text-[var(--text-primary)]">6. 后台提醒</h4>
+            <BackgroundNotifyFields
+              value={form.backgroundNotify}
+              onChange={(backgroundNotify) => setForm((prev) => ({ ...prev, backgroundNotify }))}
+            />
           </div>
 
           {statusMsg && (

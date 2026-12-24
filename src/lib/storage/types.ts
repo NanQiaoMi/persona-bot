@@ -1,3 +1,4 @@
+import type { BackgroundNotifySettings } from '@/lib/proactive/background-notify';
 import type { PersonaSpec, TemperamentArchetype } from '@/lib/persona/spec';
 
 export type PersonaMode = 'authentic' | 'fun' | 'companion' | 'analytical';
@@ -339,6 +340,8 @@ export interface RuntimeSettings {
   defaultDeepSearch: boolean;
   autoVoicePlayback: boolean;
   theme: 'dark' | 'light';
+  /** 后台提醒；没设置过就是关闭 */
+  backgroundNotify?: BackgroundNotifySettings;
 }
 
 export interface PersonaSnapshot {
