@@ -16,12 +16,12 @@ export function thumbnailPathFor(mediaDir: string, filename: string): string {
  * 按需加载 sharp：它是原生模块，某些环境（如精简镜像）可能加载失败。
  * 放在这里动态加载，失败时只是没有缩略图（退回原图），不会拖垮整个图片接口。
  */
-type SharpFn = typeof import('sharp');
+type SharpFn = (typeof import('sharp'))['default'];
 let sharpLoader: Promise<SharpFn | null> | null = null;
 function loadSharp() {
   if (!sharpLoader) {
     sharpLoader = import('sharp')
-      .then((m) => ((m as unknown as { default?: SharpFn }).default ?? (m as unknown as SharpFn)))
+      .then((m) => m.default)
       .catch(() => null);
   }
   return sharpLoader;
