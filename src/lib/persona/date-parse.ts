@@ -139,3 +139,42 @@ export function parseSpokenDateTime(text: string, now: Date): SpokenDateTime | n
   }
   return { day: day ?? today, clock: { hour, minute: clock.minute } };
 }
+
+/** 「10 分钟后」「半小时后」「过两个小时」：直接给出那个时刻 */
+const OFFSET_RE = new RegExp(`(?:过)?(?:${NUM}|(半))个?(半)?(分钟|小时|钟头)(?:之|以)?后|过(?:${NUM}|(半))个?(半)?(分钟|小时|钟头)`);
+
+export function parseTimeOffset(text: string, now: Date): Date | null {
+  const m = text.replace(/\s+/g, '').match(OFFSET_RE);
+  if (!m) return null;
+  const [num, half, plusHalf, unit] = m[4] ? m.slice(1, 5) : m.slice(5, 9);
+  const amount = (half ? 0.5 : toNumber(num)) + (plusHalf ? 0.5 : 0);
+  if (!(amount > 0)) return null;
+  return new Date(now.getTime() + amount * (unit === '分钟' ? 1 : 60) * 60_000);
+}
+
+/** 只要几月几号，不管今年过没过（生日、纪念日用）；允许 2 月 29 日 */
+export function parseMonthDay(text: string): { month: number; day: number } | null {
+  const m = text.replace(/\s+/g, '').match(MONTH_DAY_RE);
+  if (!m || m[4]) return null;
+  const month = toNumber(m[2]);
+  const day = toNumber(m[3]);
+  return month >= 1 && month <= 12 && validDate(2028, month - 1, day) ? { month, day } : null;
+}
+
+const TIME_WORDS: RegExp[] = [
+  new RegExp(OFFSET_RE, 'g'),
+  /(?:\d{4}年)/g,
+  new RegExp(MONTH_DAY_RE, 'g'),
+  /下个?月初?|月[底末]|年[底末]/g,
+  new RegExp(DAY_RE, 'g'),
+  new RegExp(`${NUM}(?:天|周|个?星期|个?礼拜)(?:之|以)?后`, 'g'),
+  /每?(?:下个?|这个?|本)?(?:周|星期|礼拜)[一二三四五六日天末]/g,
+  new RegExp(CLOCK_RE, 'g'),
+  /大后天|后天|明[天早晚儿]|今[天早晚儿]|每天|每日|天天|每[周年月]/g,
+  /凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里/g,
+];
+
+/** 去掉句子里的时间说法，剩下要做的事 */
+export function stripTimeWords(text: string): string {
+  return TIME_WORDS.reduce((s, re) => s.replace(re, ''), text.replace(/\s+/g, ''));
+}

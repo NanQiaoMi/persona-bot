@@ -46,6 +46,8 @@ import {
   shouldTriggerDeepCognitivePass,
 } from '@/lib/persona/cognitive-loop';
 import { loadLocalImageAsDataUrl } from '@/lib/persona/appearance-evolution';
+import { buildDatesDirective, type CapturedDates } from '@/lib/persona/dates';
+import { captureTurnDates, describeCapture, groupReminderHint } from '@/lib/persona/dates-turn';
 import { buildWorldDirective } from '@/lib/persona/world';
 import { refreshWorld } from '@/lib/persona/world-refresh';
 import {
@@ -136,6 +138,11 @@ export type StreamEvent =
       code: string;
       message: string;
       retryable: boolean;
+    }
+  | {
+      /** 刚记下或取消了提醒、日子 */
+      type: 'dates';
+      text: string;
     }
   | {
       type: 'media';
@@ -1209,6 +1216,7 @@ export async function executeGrokChatTurn(
   // 先把你这轮的消息存下来：即使你中途切走、生成出错，你说过的话也不会丢
   const baseTs = Date.now();
   let oldReplies: ConversationMessage[] = [];
+  let capturedDates: CapturedDates | null = null;
   if (!req.skipPersistence) {
     const source = trailingUserTurns.length > 0 ? trailingUserTurns : [lastUserMsgObj];
     const stored = await storageRepo.getConversation(channelPersona.slug, 60);
@@ -1230,6 +1238,18 @@ export async function executeGrokChatTurn(
         lastStoredUser && filterUnsavedUserTurns(source.slice(-1), [lastStoredUser]).length === 0;
       if (isLatestTurn) oldReplies = repliesToReplace(stored);
     }
+    // 提醒、生日记在回话的那个角色名下（@ 别人来答时就是被 @ 的那位）；记不成也不影响回复
+    capturedDates = await captureTurnDates({
+      slug: persona.slug,
+      fresh,
+      turnTimes: source.map((m) => m.timestamp),
+      context: lastUserText,
+    }).catch((err) => {
+      console.warn('[dates] 没记成：', err);
+      return null;
+    });
+    const noted = capturedDates && fresh.length > 0 ? describeCapture(capturedDates, new Date()) : '';
+    if (noted) onEvent?.({ type: 'dates', text: noted });
   }
   // 没连上模型、只有离线话术时：不拿它换掉原来的真回复
   const keepsOldReplyOffline = () => oldReplies.length > 0 && !oldReplies.some((m) => m.isDemoMode);
@@ -1310,6 +1330,11 @@ export async function executeGrokChatTurn(
     : '';
   // 世界设定：TA 生活里已收录的地点 / 宠物 / 物品 / 人物，说到时保持一致（群聊里也带上）
   const worldDirective = buildWorldDirective((await storageRepo.getWorld(persona.slug)).entries, lastUserText);
+  const datesDirective = capturedDates
+    ? buildDatesDirective(capturedDates, lastUserText, new Date())
+    : req.skipPersistence
+      ? groupReminderHint(lastUserText)
+      : '';
   const repetitionDirective = analyzeRecentRepetition(
     req.messages
       .filter((m) => m.role === 'assistant' && typeof m.content === 'string')
@@ -1424,6 +1449,7 @@ export async function executeGrokChatTurn(
     presence ? buildPresenceDirective(presence) : '',
     memoryDirectives,
     recallDirective,
+    datesDirective,
     worldDirective,
     repetitionDirective,
     req.extraSystemPrompt || '',

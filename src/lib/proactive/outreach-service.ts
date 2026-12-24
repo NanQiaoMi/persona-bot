@@ -59,7 +59,7 @@ async function buildCandidate(persona: PersonaRecord, now: Date): Promise<Outrea
     availability: getPresenceState(persona, now).availability,
     availabilityAt: (d: Date) => getPresenceState(persona, d).availability,
     lastMessageAt: last?.timestamp,
-    awaitingReplyToProactive: Boolean(last && last.role === 'assistant' && last.proactive),
+    awaitingReplyToProactive: Boolean(last && last.role === 'assistant' && last.proactive && last.proactive !== 'reminder'),
     hasDueTopic: getDueTopics(memoryState.pendingTopics || [], now).length > 0,
     optedOut: persona.profile.allowProactive === false,
   };

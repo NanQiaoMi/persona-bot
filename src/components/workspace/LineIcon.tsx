@@ -18,7 +18,8 @@ export type LineIconName =
   | "spark"
   | "layers"
   | "book"
-  | "shield";
+  | "shield"
+  | "calendar";
 
 const PATHS: Record<LineIconName, React.ReactNode> = {
   // 折线上扬：热门新鲜事
@@ -101,6 +102,12 @@ const PATHS: Record<LineIconName, React.ReactNode> = {
     </>
   ),
   // 带勾的盾牌：纠偏 OOC
+  calendar: (
+    <>
+      <rect x="4" y="5.5" width="16" height="14.5" rx="2.5" />
+      <path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" />
+    </>
+  ),
   shield: (
     <>
       <path d="M12 3.5l7 2.8v5.2c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6.3z" />

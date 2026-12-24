@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { DATES_CHANGED } from "@/lib/ui/dates-changed";
 import { inQuietHours, notificationText } from "@/lib/proactive/background-notify";
 import { createTabPresence, type TabPresence } from "@/lib/proactive/tab-presence";
 import type { ConversationMessage, RuntimeSettings } from "@/lib/storage/types";
@@ -7,6 +8,8 @@ import type { useMessageBurst } from "./useMessageBurst";
 import type { useDrafts } from "./useDrafts";
 import type { usePersonaData } from "./usePersonaData";
 
+/** 到点提醒多久查一次 */
+const DATES_POLL_MS = 30_000;
 const UNREAD_KEY = "personabot-persona-unread";
 const isVisible = () => document.visibilityState === "visible";
 const canNotify = () => "Notification" in window && Notification.permission === "granted";
@@ -15,6 +18,8 @@ interface Incoming {
   slug: string;
   name: string;
   message: ConversationMessage;
+  /** 你让 TA 到点提醒的：时间是你定的，免打扰时段也要弹 */
+  kind?: "reminder" | "yearly";
 }
 
 function readUnread(): Record<string, number> {
@@ -58,8 +63,10 @@ export function useProactiveOutreach(
       if (await presenceRef.current.anyoneVisible()) return;
       const data = await (await fetch("/api/settings", { cache: "no-store" })).json();
       const settings = (data?.settings as RuntimeSettings | undefined)?.backgroundNotify;
-      if (!settings?.enabled || inQuietHours(settings, new Date())) return;
+      if (!settings?.enabled) return;
+      const quiet = inQuietHours(settings, new Date());
       for (const item of items) {
+        if (quiet && item.kind !== "reminder") continue;
         const { title, body } = notificationText(item.name, item.message.content, settings.hideBody);
         const notification = new Notification(title, { body, icon: "/icon-192.png", tag: item.message.id });
         notification.onclick = () => {
@@ -205,6 +212,25 @@ export function useProactiveOutreach(
     const reloadOpenChat = (slug: string) => {
       if (!streamingRef.current) void loadActivePersonaDetail(slug);
     };
+    // 提醒正好赶上 TA 在回你话：等这轮说完再显示，不能悄悄漏掉
+    const showReminder = (slug: string) => {
+      if (stopped || activeGroupIdRef.current || activeSlugRef.current !== slug) return;
+      if (streamingRef.current) setTimeout(() => showReminder(slug), 1500);
+      else reloadOpenChat(slug);
+    };
+    // 生成要几十秒，这期间你可能已经回来、或切到了 TA 的单聊：直接显示，不算未读
+    const receive = (sent: Incoming[], show: (slug: string) => void) => {
+      const openSlug = isVisible() && !activeGroupIdRef.current ? activeSlugRef.current : null;
+      updatePersonaUnread((prev) => {
+        const next = { ...prev };
+        for (const s of sent) {
+          if (s.slug !== openSlug) next[s.slug] = Math.min(99, (next[s.slug] || 0) + 1);
+        }
+        return next;
+      });
+      void loadPersonaList();
+      if (openSlug && sent.some((s) => s.slug === openSlug)) show(openSlug);
+    };
     // 你不在时 TA 可能就在当前打开的单聊里发了消息：回来时补上并清掉未读
     const showMissed = () => {
       const slug = activeSlugRef.current;
@@ -228,17 +254,7 @@ export function useProactiveOutreach(
         const data = await res.json();
         const sent: Incoming[] = Array.isArray(data?.sent) ? data.sent : [];
         if (stopped || sent.length === 0) return;
-        // 生成要几十秒，这期间你可能已经回来、或切到了 TA 的单聊：直接显示，不算未读
-        const openSlug = isVisible() && !activeGroupIdRef.current ? activeSlugRef.current : null;
-        updatePersonaUnread((prev) => {
-          const next = { ...prev };
-          for (const s of sent) {
-            if (s.slug !== openSlug) next[s.slug] = Math.min(99, (next[s.slug] || 0) + 1);
-          }
-          return next;
-        });
-        void loadPersonaList();
-        if (openSlug && sent.some((s) => s.slug === openSlug)) reloadOpenChat(openSlug);
+        receive(sent, reloadOpenChat);
         if (mode === "background") void notifyIfAway(sent);
       } catch {
         // 主动消息失败不影响使用
@@ -249,6 +265,28 @@ export function useProactiveOutreach(
       if (!canNotify() || !presence.isLeader() || (await presence.anyoneVisible())) return;
       return ask("background");
     };
+    // 到点提醒走自己的通道，不等 10 分钟一次的例行检查；服务端保证每条只发一次
+    let checkingDates = false;
+    const checkDates = async () => {
+      if (stopped || checkingDates) return;
+      checkingDates = true;
+      try {
+        if (!isVisible() && (!presence.isLeader() || (await presence.anyoneVisible()))) return;
+        const res = await fetch("/api/proactive/dates", { method: "POST" });
+        const data = await res.json();
+        const sent: Incoming[] = Array.isArray(data?.sent) ? data.sent : [];
+        if (stopped || sent.length === 0) return;
+        receive(sent, showReminder);
+        window.dispatchEvent(new Event(DATES_CHANGED));
+        void notifyIfAway(sent);
+      } catch {
+        // 服务暂时连不上：下次再查，过了点的会补发
+      } finally {
+        checkingDates = false;
+      }
+    };
+    const firstDates = setTimeout(() => void checkDates(), 3_000);
+    const datesTimer = setInterval(() => void checkDates(), DATES_POLL_MS);
     // 刚打开：补上你不在时的；之后大约每 10 分钟例行看一次（服务端决定要不要、谁来）
     const first = setTimeout(() => {
       if (isVisible()) void ask("catchup");
@@ -258,6 +296,7 @@ export function useProactiveOutreach(
     const onVisible = () => {
       if (!isVisible()) return;
       showMissed();
+      void checkDates();
       void ask("catchup");
     };
     document.addEventListener("visibilitychange", onVisible);
@@ -267,6 +306,8 @@ export function useProactiveOutreach(
       presenceRef.current = null;
       clearTimeout(first);
       clearInterval(timer);
+      clearTimeout(firstDates);
+      clearInterval(datesTimer);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [

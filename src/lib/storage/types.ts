@@ -266,8 +266,8 @@ export interface ConversationMessage {
   systemTip?: boolean;
   /** 群聊：角色自己聊起来的消息；catchup 表示「你不在时」补上的 */
   ambient?: 'idle' | 'catchup';
-  /** 角色自己主动发来的消息（不是回复你）；catchup 表示「你不在时」发的 */
-  proactive?: 'tick' | 'catchup';
+  /** 角色自己主动发来的消息（不是回复你）；catchup 表示「你不在时」发的，reminder 是你让 TA 到点提醒的 */
+  proactive?: 'tick' | 'catchup' | 'reminder';
 }
 
 export interface MessageQuote {

@@ -66,6 +66,8 @@ export interface ProactiveRequest {
   recentMessages?: ConversationMessage[];
   /** 额外情境（如角色此刻在做什么、对方之前提过的事），每条一句 */
   extraContext?: string[];
+  /** 这条消息必须做到的事（如到点提醒），写了就代替默认的「随手找对方聊一句」 */
+  purpose?: string;
   /** 允许随消息附带的图片种类；不传则不提示、也不保留模型给的图片 */
   allowMedia?: { photo?: boolean; sticker?: boolean };
   now?: Date;
@@ -199,7 +201,7 @@ export function buildProactiveInstruction(
   };
   return [
     '[情境提示，不是对方说的话]',
-    base[situation],
+    req.purpose || base[situation],
     ...(req.extraContext || []).filter(Boolean).map((c) => `- ${c}`),
     '要求：完全用你自己的性格和说话习惯；1~2 条短消息，用 [BURST] 分开；不要客服腔、不要「在吗」开头、不要输出 <thought>；可以在最前面加 [MOOD: 4~6 字心情]。',
     ...buildMediaHint(allowed),

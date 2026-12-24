@@ -10,6 +10,7 @@ import { throwIfStopped } from '@/lib/chat/turn-stop';
 import { getMascotConfigForPersona } from '@/components/workspace/mascot-palette';
 import { detectGroupIntent } from '@/lib/group/director';
 import { createBotFromIntent, createdReplyText } from '@/lib/persona/chat-create';
+import { isReminderRequest } from '@/lib/persona/dates';
 import { detectCreateBotIntent } from '@/lib/persona/create-intent';
 import { storageRepo } from '@/lib/storage/repository';
 import {
@@ -165,7 +166,8 @@ export async function executeMasterBotTurn(
     return reply;
   }
 
-  const targets = selectSubBotsForPrompt(lastUserText, subBots);
+  // 「提醒我…」由主控自己记，不派给别的 Bot
+  const targets = isReminderRequest(lastUserText) ? [] : selectSubBotsForPrompt(lastUserText, subBots);
 
   if (targets.length === 0) {
     return executeGrokChatTurn({ ...req, slug: 'master-bot' }, onEvent);

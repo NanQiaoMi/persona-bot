@@ -16,18 +16,20 @@ import {
   SceneAssetCategory,
 } from "@/lib/storage/types";
 import BlobMascot, { getMascotConfigForPersona } from "./BlobMascot";
+import DatesPanel from "./DatesPanel";
 import GrowthLogPanel from "./GrowthLogPanel";
 import MomentsFeed from "./MomentsFeed";
 import PersonaTuningPanel from "./PersonaTuningPanel";
 import { IntimacyStageTrack, PadEmotionQuadrant } from "./PersonaVisualCharts";
 import WorldAssetsPanel from "./WorldAssetsPanel";
 
-type LibraryTab = "emotion" | "persona" | "memories" | "growth" | "corrections";
+type LibraryTab = "emotion" | "persona" | "memories" | "dates" | "growth" | "corrections";
 
 const LIBRARY_TABS: Array<{ id: LibraryTab; label: string; short: string; icon: LineIconName }> = [
   { id: "emotion", label: "情绪雷达", short: "情绪", icon: "pulse" },
   { id: "persona", label: "五层人格", short: "人格", icon: "layers" },
   { id: "memories", label: "共同记忆", short: "记忆", icon: "book" },
+  { id: "dates", label: "日子与提醒", short: "日子", icon: "calendar" },
   { id: "growth", label: "成长日志", short: "成长", icon: "trend" },
   { id: "corrections", label: "纠偏 OOC", short: "纠偏", icon: "shield" },
 ];
@@ -319,11 +321,11 @@ function RightInspector({
         ) : (
           <div className="space-y-3.5 animate-fade-in min-w-0">
             {/* Sub-tabs inside 资料库 */}
-            {/* 窄栏里 5 个四字标签挤在一行：改成「图标 + 两字短名」，完整名字放在悬停提示里 */}
+            {/* 窄栏里 6 个四字标签挤在一行：改成「图标 + 两字短名」，完整名字放在悬停提示里 */}
             <div
               role="tablist"
               aria-label="资料库分类"
-              className="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-black/[0.04] dark:bg-white/[0.05] border border-[var(--border-hairline,var(--border-subtle))]"
+              className="grid grid-cols-6 gap-1 p-1 rounded-2xl bg-black/[0.04] dark:bg-white/[0.05] border border-[var(--border-hairline,var(--border-subtle))]"
             >
               {LIBRARY_TABS.map((tab) => {
                 const active = libraryTab === tab.id;
@@ -1549,6 +1551,10 @@ function RightInspector({
                   </div>
                 </div>
               </div>
+            )}
+
+            {libraryTab === "dates" && persona && (
+              <DatesPanel key={persona.slug} slug={persona.slug} personaName={persona.name} />
             )}
 
             {libraryTab === "growth" && persona && (

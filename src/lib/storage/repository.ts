@@ -3,6 +3,7 @@ import { fs, path } from '@/lib/node-io';
 import { decryptSecret, encryptSecret } from '@/lib/auth/crypto';
 import { listDamagedFiles, type DamagedFile } from '@/lib/storage/damaged-files';
 import { messagePreviewText } from '@/lib/chat/preview';
+import type { PersonaDate } from '@/lib/persona/dates';
 import type { OutreachState } from '@/lib/proactive/scheduler';
 import {
   appendToArchive,
@@ -428,7 +429,8 @@ export class UnifiedStorageRepository {
 
   /** 独占一个角色的全部数据文件（整目录删除、替换、备份时用）。回调里不要再调用会加锁的方法 */
   withPersonaExclusive<T>(slug: string, fn: () => Promise<T>): Promise<T> {
-    const kinds = ['persona', 'conv', 'moments', 'assets', 'world', 'memory-state', 'daily-life'];
+    // dates 要排在 conv 前面：发提醒时先占 dates 再写聊天，顺序相反会互相等住
+    const kinds = ['dates', 'persona', 'conv', 'moments', 'assets', 'world', 'memory-state', 'daily-life'];
     return this.withLocks(kinds.map((kind) => `${kind}:${sanitizeSlug(slug)}`), fn);
   }
 
@@ -1643,6 +1645,31 @@ export class UnifiedStorageRepository {
       const dir = this.getPersonaDir(safeSlug);
       if (!(await fileExists(dir))) return next;
       await writeFileAtomic(path.join(dir, 'world.json'), JSON.stringify(next, null, 2));
+      return next;
+    });
+  }
+
+  /** 「日子」：到点提醒与每年的生日、纪念日 */
+  async getDates(slug: string): Promise<PersonaDate[]> {
+    const parsed = await readJsonSafe<{ items?: PersonaDate[] }>(
+      path.join(this.getPersonaDir(sanitizeSlug(slug)), 'dates.json'),
+      {}
+    );
+    return isRecord(parsed) && Array.isArray(parsed.items) ? parsed.items : [];
+  }
+
+  /** 原子地读 → 改 → 写；mutator 原样返回同一个数组时不写文件，角色目录已删除时不再建回来 */
+  async updateDates(
+    slug: string,
+    mutator: (current: PersonaDate[]) => PersonaDate[] | Promise<PersonaDate[]>
+  ): Promise<PersonaDate[]> {
+    const safeSlug = sanitizeSlug(slug);
+    return this.withLock(`dates:${safeSlug}`, async () => {
+      const current = await this.getDates(safeSlug);
+      const next = await mutator(current);
+      const dir = this.getPersonaDir(safeSlug);
+      if (next === current || !(await fileExists(dir))) return next;
+      await writeFileAtomic(path.join(dir, 'dates.json'), JSON.stringify({ items: next }, null, 2));
       return next;
     });
   }
