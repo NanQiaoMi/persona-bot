@@ -93,8 +93,17 @@ npm run dev:lan
 ```bash
 cp .env.example .env
 # 按需编辑 .env
+mkdir -p exes .data
 npm run docker:prod
 ```
+
+角色、聊天与设置保存在 `exes/` 和 `.data/`。容器以 UID 1001 的普通用户运行，**Linux 主机**需先让它能写这两个目录，否则保存会失败：
+
+```bash
+sudo chown -R 1001:1001 exes .data
+```
+
+之后若要改回直接用 `npm run` 启动，再把这两个目录的所有者换回自己。
 
 ## 项目结构
 
