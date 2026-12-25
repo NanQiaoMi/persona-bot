@@ -19,6 +19,7 @@ PersonaBot 是一个将**真实聊天记录蒸馏人物灵魂（五层人格 + �
 - `src/components/` — UI 组件（`workspace/` 三栏工作台含 `PersonaTuningPanel` 性格脾气调音台、`persona/` 蒸馏向导、`settings/` 模型配置舱）
 - `src/lib/storage/` — 统一存储仓储层（本地结构化文件 + 快照回滚与灵魂包导入导出 + 内置标杆角色自动初始化）
 - `src/lib/backup/` — 整体备份与恢复（自带 tar 读写、校验、整目录替换与 7 天内撤回），以及每周自动备份 (`auto-backup.ts`)
+- `src/lib/chat/` — 单聊与群聊共用的聊天逻辑：完整记录翻页与搜索、停止与切换同步、改了重发 (`edit-turn.ts`)、收藏 (`favorites.ts`，标记存在消息的 `favoritedAt` 上，不另存清单)
 - `src/lib/usage/` — 模型调用的用量日志与后台调用开关；凡是请求模型、生图、搜索服务都要包在 `meterCall` 里，日志不写正文、地址和密钥
 - `src/lib/persona/` — 内置 Grok 标杆角色库、全套重写 Prompt、纯 TS 五阶段蒸馏引擎、性格思维与作息引擎、自动记忆与习惯自进化 (`evolution.ts`)、记忆逐条管理与「不要再记」(`memory-items.ts`)、「关于我」(`about-me.ts`)、往事检索 (`episodic-recall.ts`) 与 Prompt 组装器
 - `src/lib/proactive/` — 主动消息：`outreach-service.ts`（随机找你，受概率与次数限制）与 `date-service.ts`（到点提醒、生日，准点且每条只发一次）

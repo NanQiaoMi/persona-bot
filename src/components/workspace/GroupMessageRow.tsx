@@ -79,6 +79,7 @@ interface GroupMessageRowProps {
   actionsOpen?: boolean;
   onBubbleClick?: (e: MouseEvent<HTMLElement>) => void;
   onQuote?: () => void;
+  onToggleFavorite?: () => void;
 }
 
 const BUBBLE_CLASS = GROUP_BUBBLE_SURFACE;
@@ -95,6 +96,7 @@ export function GroupMessageRow({
   actionsOpen = false,
   onBubbleClick,
   onQuote,
+  onToggleFavorite,
 }: GroupMessageRowProps) {
   const bot = msg.fromBot;
   const text = msg.content || "";
@@ -165,7 +167,13 @@ export function GroupMessageRow({
             {body}
           </div>
           {text.trim() && (
-            <MessageActions copyText={text} open={actionsOpen} onQuote={onQuote} />
+            <MessageActions
+              copyText={text}
+              open={actionsOpen}
+              onQuote={onQuote}
+              favorited={Boolean(msg.favoritedAt)}
+              onToggleFavorite={onToggleFavorite}
+            />
           )}
         </div>
         )}
@@ -197,6 +205,17 @@ export function GroupMessageRow({
               )}
             </div>
           )}
+
+        {!text.trim() && onToggleFavorite && (
+          <MessageActions
+            className="mt-1"
+            copyText=""
+            open={false}
+            touchVisible
+            favorited={Boolean(msg.favoritedAt)}
+            onToggleFavorite={onToggleFavorite}
+          />
+        )}
       </div>
     </div>
   );

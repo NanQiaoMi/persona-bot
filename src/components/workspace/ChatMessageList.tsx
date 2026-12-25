@@ -23,6 +23,8 @@ import MediaPendingCard from "./MediaPendingCard";
 import MessageActions, { tapRevealsActions } from "./MessageActions";
 import QuoteLine from "./QuoteLine";
 import RegeneratePanel from "./RegeneratePanel";
+import EditMessagePanel from "./EditMessagePanel";
+import { lastTurnHasFavorite } from "@/lib/chat/last-turn";
 import { GrokMessageBody, formatSmartImTimestamp } from "./chat-message-body";
 import { buildMessageTimeline } from "@/lib/chat/message-timeline";
 import { AI_BUBBLE_SURFACE, CHAT_SYSTEM_ROW_SPACING } from "./chat-styles";
@@ -48,6 +50,11 @@ interface ChatMessageListProps {
   regenerableId: string | null;
   activeMode: PersonaMode;
   onRegenerate: (mode: PersonaMode) => void;
+  /** 可以改了重发的那句；群聊里、正在回复时为空 */
+  editableId: string | null;
+  /** 返回 false 表示没换成 */
+  onEditResend: (messageId: string, text: string) => Promise<boolean>;
+  onToggleFavorite: (msg: ConversationMessage) => void;
   setLightboxMedia: (media: LightboxMedia | null) => void;
 }
 
@@ -71,6 +78,9 @@ function ChatMessageList({
   regenerableId,
   activeMode,
   onRegenerate,
+  editableId,
+  onEditResend,
+  onToggleFavorite,
   setLightboxMedia,
 }: ChatMessageListProps) {
   const [speakingId, setSpeakingId] = useState<string | null>(null);
@@ -78,18 +88,21 @@ function ChatMessageList({
   // 触屏点开了哪条消息的操作
   const [openActionsKey, setOpenActionsKey] = useState<string | null>(null);
   const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
+  // 正在改的那句；没重发成功时按原话的时间认回来（id 可能换成了服务端的），接着改
+  const [editing, setEditing] = useState<{ at: string; draft: string; open: boolean } | null>(null);
   // 聊天气泡右键 / 悬停纠偏「不像 TA」
   const [correctingIdx, setCorrectingIdx] = useState<number | null>(null);
   const [correctionDraft, setCorrectionDraft] = useState("");
   const [correctionState, setCorrectionState] = useState<"idle" | "saving" | "done">("idle");
 
-  const panelOpen = correctingIdx !== null || regeneratingId !== null;
+  const panelOpen = correctingIdx !== null || regeneratingId !== null || Boolean(editing?.open);
   useEffect(() => {
     if (!panelOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       setCorrectingIdx(null);
       setRegeneratingId(null);
+      setEditing(null);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -103,6 +116,20 @@ function ChatMessageList({
   const quote = (msg: ConversationMessage) => {
     setOpenActionsKey(null);
     onQuote(msg);
+  };
+
+  const toggleFavorite = (msg: ConversationMessage) => {
+    setOpenActionsKey(null);
+    onToggleFavorite(msg);
+  };
+
+  const submitEdit = async (msg: ConversationMessage, text: string) => {
+    setOpenActionsKey(null);
+    const attempt = { at: msg.timestamp, draft: text, open: false };
+    setEditing(attempt);
+    const applied = await onEditResend(msg.id, text);
+    // 期间又点开了别的就不打扰
+    setEditing((prev) => (prev === attempt ? (applied ? null : { ...attempt, open: true }) : prev));
   };
 
   const submitCorrection = async (msgIdx: number, reason: string) => {
@@ -213,6 +240,7 @@ function ChatMessageList({
                           actionsOpen={openActionsKey === msg.id}
                           onBubbleClick={(e) => toggleActions(e, msg.id)}
                           onQuote={() => quote(msg)}
+                          onToggleFavorite={() => toggleFavorite(msg)}
                           botCreatedExists={
                             msg.botCreated
                               ? personas.some((p) => p.slug === msg.botCreated!.slug)
@@ -227,6 +255,8 @@ function ChatMessageList({
                 if (isUser) {
                   const userMsgKey = msg.id || `u-${idx}`;
                   const canQuoteOrCopy = Boolean(msg.content.trim() || msg.imageUrl);
+                  const canEdit = msg.id === editableId;
+                  const editOpen = canEdit && Boolean(editing?.open) && editing?.at === msg.timestamp;
                   return (
                     <Fragment key={msg.id || `${msg.timestamp}-${idx}`}>
                       {timeDividerNode}
@@ -260,9 +290,22 @@ function ChatMessageList({
                           {canQuoteOrCopy && (
                             <MessageActions
                               className="max-sm:order-last"
+                              markSide="right"
                               copyText={msg.content}
-                              open={openActionsKey === userMsgKey}
+                              open={editOpen || openActionsKey === userMsgKey}
                               onQuote={() => quote(msg)}
+                              onEdit={
+                                canEdit
+                                  ? () => {
+                                      setCorrectingIdx(null);
+                                      setRegeneratingId(null);
+                                      setEditing(editOpen ? null : { at: msg.timestamp, draft: msg.content, open: true });
+                                    }
+                                  : undefined
+                              }
+                              editing={editOpen}
+                              favorited={Boolean(msg.favoritedAt)}
+                              onToggleFavorite={() => toggleFavorite(msg)}
                             />
                           )}
                           <div onClick={(e) => toggleActions(e, userMsgKey)} className="max-w-[80%] sm:max-w-[74%] px-4 py-2.5 rounded-[20px] rounded-tr-[6px] bg-[var(--user-capsule)] text-[var(--user-capsule-text)] border border-black/[0.08] dark:border-white/[0.1] shadow-[0_1px_3px_rgba(0,0,0,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_2px_10px_rgba(0,0,0,0.28)] text-[14px] leading-[1.6] tracking-[-0.006em]">
@@ -272,6 +315,15 @@ function ChatMessageList({
                             </p>
                           </div>
                         </div>
+                        {editOpen && editing && (
+                          <EditMessagePanel
+                            initialText={editing.draft}
+                            original={msg.content}
+                            losesFavorite={lastTurnHasFavorite(messages)}
+                            onSubmit={(text) => void submitEdit(msg, text)}
+                            onClose={() => setEditing(null)}
+                          />
+                        )}
                       </div>
                     </Fragment>
                   );
@@ -489,12 +541,15 @@ function ChatMessageList({
                               : undefined
                           }
                           regenerating={regenerateOpen}
+                          favorited={Boolean(msg.favoritedAt)}
+                          onToggleFavorite={() => toggleFavorite(msg)}
                         />
                       </div>
                     )}
 
                     {regenerateOpen && (
                       <RegeneratePanel
+                        losesFavorite={lastTurnHasFavorite(messages)}
                         currentMode={activeMode}
                         onPick={(mode) => {
                           setRegeneratingId(null);
@@ -701,6 +756,16 @@ function ChatMessageList({
                           );
                         })}
                       </div>
+                    )}
+                    {visibleBursts.length === 0 && Boolean(msg.mediaCards?.length) && (
+                      <MessageActions
+                        className="mt-1"
+                        copyText=""
+                        open={false}
+                        touchVisible
+                        favorited={Boolean(msg.favoritedAt)}
+                        onToggleFavorite={() => toggleFavorite(msg)}
+                      />
                     )}
                     </div>
                   </Fragment>

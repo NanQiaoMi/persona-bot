@@ -16,6 +16,7 @@ interface CommandPaletteProps {
   onChangeMode: (mode: PersonaMode) => void;
   onToggleTheme: () => void;
   onOpenSettings: () => void;
+  onOpenFavorites: () => void;
   onOpenCreateBot?: () => void;
 }
 
@@ -28,6 +29,7 @@ export default function CommandPalette({
   onChangeMode,
   onToggleTheme,
   onOpenSettings,
+  onOpenFavorites,
   onOpenCreateBot,
 }: CommandPaletteProps) {
   const router = useRouter();
@@ -202,6 +204,18 @@ export default function CommandPalette({
                   </span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenFavorites();
+                  onClose();
+                }}
+                className="w-full px-3 py-2 rounded-[14px] hover:bg-[var(--bg-hover)] text-left flex items-center gap-3 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150 cursor-pointer"
+              >
+                <span className="w-7 text-center">⭐</span>
+                <span>收藏的消息</span>
+              </button>
 
               <button
                 type="button"

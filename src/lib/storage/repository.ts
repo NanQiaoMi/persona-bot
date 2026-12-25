@@ -1101,6 +1101,20 @@ export class UnifiedStorageRepository {
     });
   }
 
+  /** 改了重发：在同一把锁里把你原来那句和它的旧回复换成新的一轮 */
+  async replaceTurn(
+    slug: string,
+    old: { userId: string; replyIds: string[] },
+    newMessages: ConversationMessage[]
+  ): Promise<void> {
+    const replies = new Set(old.replyIds);
+    await this.withLock(`conv:${sanitizeSlug(slug)}`, async () => {
+      const existing = await this.getConversation(slug, 0);
+      const kept = existing.filter((m) => (m.role === 'user' ? m.id !== old.userId : !replies.has(m.id)));
+      await this.writeConversationFile(slug, [...kept, ...newMessages]);
+    });
+  }
+
   /** 在锁内修改单聊里的一条消息（生图回写等），不会和逐段存档互相覆盖 */
   async updateConversationMessage(
     slug: string,

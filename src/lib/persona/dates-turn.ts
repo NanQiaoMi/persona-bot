@@ -1,7 +1,12 @@
 /** 聊天的每一轮：从你刚说的话里记下、取消日子 */
 import { randomUUID } from 'node:crypto';
-import { captureDates, describeDate, isReminderRequest, type CapturedDates } from '@/lib/persona/dates';
+import { captureDates, describeDate, isReminderRequest, type CapturedDates, type PersonaDate } from '@/lib/persona/dates';
 import { storageRepo } from '@/lib/storage/repository';
+
+export interface TurnDates extends CapturedDates {
+  /** 改了重发时，随原来那句一起去掉的 */
+  dropped: PersonaDate[];
+}
 
 export async function captureTurnDates(params: {
   slug: string;
@@ -11,10 +16,16 @@ export async function captureTurnDates(params: {
   turnTimes: Array<string | undefined>;
   /** 连发几条合起来的整段话 */
   context: string;
-}): Promise<CapturedDates> {
-  const result: CapturedDates = { dates: [], added: [], removed: [] };
-  result.dates = await storageRepo.updateDates(params.slug, (current) => {
-    let dates = current;
+  /** 改了重发：原来那句话的时间，从它记下、还没发出的提醒换成新的 */
+  replacesAt?: string;
+  /** 只看看会记下什么，先不写（改了重发要等新回复成功） */
+  dryRun?: boolean;
+}): Promise<TurnDates> {
+  const result: TurnDates = { dates: [], added: [], removed: [], dropped: [] };
+  const replaced = params.replacesAt && !Number.isNaN(Date.parse(params.replacesAt)) ? new Date(params.replacesAt).toISOString() : null;
+  const apply = (current: PersonaDate[]) => {
+    result.dropped = replaced ? current.filter((d) => d.source?.at === replaced && !d.doneAt) : [];
+    let dates = result.dropped.length > 0 ? current.filter((d) => !result.dropped.includes(d)) : current;
     for (const m of params.fresh) {
       const said = new Date(m.timestamp);
       const step = captureDates(dates, m.content, Number.isNaN(said.getTime()) ? new Date() : said, randomUUID, params.context);
@@ -24,7 +35,10 @@ export async function captureTurnDates(params: {
       result.problem = step.problem ?? result.problem;
     }
     return dates;
-  });
+  };
+  result.dates = params.dryRun
+    ? apply(await storageRepo.getDates(params.slug))
+    : await storageRepo.updateDates(params.slug, apply);
   if (params.fresh.length === 0) {
     const times = params.turnTimes.flatMap((t) => (t && !Number.isNaN(Date.parse(t)) ? [new Date(t).toISOString()] : []));
     result.added = result.dates.filter((d) => d.source && times.includes(d.source.at));
@@ -33,10 +47,12 @@ export async function captureTurnDates(params: {
 }
 
 /** 给你看的一句话提示：记下了什么、取消了什么 */
-export function describeCapture(c: CapturedDates, now: Date): string {
+export function describeCapture(c: TurnDates, now: Date): string {
+  // 改了时间的提醒只说新的；改完不再提醒的才说取消
+  const removed = c.added.length > 0 ? c.removed : [...c.removed, ...c.dropped];
   return [
     ...(c.added.length > 0 ? [`已记下：${c.added.map((d) => describeDate(d, now)).join('、')}`] : []),
-    ...(c.removed.length > 0 ? [`已取消提醒：${c.removed.map((d) => `「${d.title}」`).join('、')}`] : []),
+    ...(removed.length > 0 ? [`已取消提醒：${removed.map((d) => `「${d.title}」`).join('、')}`] : []),
   ].join('；');
 }
 

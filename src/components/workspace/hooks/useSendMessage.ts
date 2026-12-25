@@ -19,7 +19,7 @@ export function useSendMessage(
     Pick<ReturnType<typeof useStreamRequest>, "runStreamRequest"> &
     { thinkMode: boolean; deepSearch: boolean } &
     Pick<ReturnType<typeof useGroupList>, "loadGroups"> &
-    Pick<ReturnType<typeof usePersonaData>, "loadPersonaList">
+    Pick<ReturnType<typeof usePersonaData>, "loadPersonaList" | "personas">
 ) {
   const {
     streaming,
@@ -55,6 +55,7 @@ export function useSendMessage(
     deepSearch,
     loadGroups,
     loadPersonaList,
+    personas,
   } = deps;
   const handleSend = async (options?: {
     imageUrl?: string;
@@ -177,6 +178,42 @@ export function useSendMessage(
     else setMessages((prev) => (prev[prev.length - 1]?.role === "user" ? messages : prev));
   };
 
+  /**
+   * 改你说的最后一句再发一次（只用于单聊）。返回 false 表示没换成，原话和旧回复都还在。
+   */
+  const handleEditResend = async (messageId: string, text: string): Promise<boolean> => {
+    if (streaming || pendingBurstDataRef.current || activeGroupIdRef.current) return false;
+    const lastUserIdx = messages.findLastIndex((m) => m.role === "user");
+    const original = messages[lastUserIdx];
+    if (!original || original.id !== messageId) return false;
+    const slug = activeSlugRef.current;
+    const key = channelKey({ slug });
+    lastUserActivityRef.current = Date.now();
+    const edited: ConversationMessage = {
+      ...original,
+      id: `msg_${Date.now()}_u`,
+      content: text,
+      timestamp: new Date().toISOString(),
+      mode: activeMode,
+    };
+    const before = messages.slice(0, lastUserIdx);
+    const mentioned = personas.find((p) => p.slug !== slug && text.includes(`@${p.name}`));
+    setMessages([...before, ...messages.slice(lastUserIdx + 1).filter((m) => m.proactive), edited]);
+    await runStreamRequest([...before, edited], activeMode, { editOf: original, mentionedSlug: mentioned?.slug });
+
+    const latest = await fetchChannelMessages({ slug });
+    const applied = Boolean(latest?.some((m) => m.role === "user" && m.timestamp === edited.timestamp));
+    if (applied) {
+      // 原话已经换掉，别再当成「还没存上的消息」补回来
+      const pending = pendingLocalMsgsByChannelRef.current[key];
+      if (pending) pendingLocalMsgsByChannelRef.current[key] = pending.filter((m) => m.id !== original.id);
+    }
+    if (activeSlugRef.current !== slug || activeGroupIdRef.current) return applied;
+    if (latest) applyServerMessages(key, latest, false);
+    else setMessages((prev) => (prev[prev.length - 1]?.role === "user" ? messages : prev));
+    return applied;
+  };
+
   const handleClearHistory = async () => {
     const target = { slug: activeSlugRef.current, groupId: activeGroupIdRef.current };
     const key = channelKey(target);
@@ -258,5 +295,5 @@ export function useSendMessage(
     }
   };
 
-  return { handleSend, handleQuickSend, handleClearHistory, handleRestoreHistory, handleRegenerate };
+  return { handleSend, handleQuickSend, handleClearHistory, handleRestoreHistory, handleRegenerate, handleEditResend };
 }

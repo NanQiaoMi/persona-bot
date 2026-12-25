@@ -22,6 +22,7 @@ interface LeftSidebarProps {
   unreadBySlug?: Record<string, number>;
   onSelectPersona: (slug: string) => void;
   onOpenSettings: () => void;
+  onOpenFavorites: () => void;
   onOpenCommandPalette: () => void;
   onOpenCreateBot: () => void;
   theme: "dark" | "light";
@@ -104,6 +105,7 @@ function LeftSidebar({
   unreadBySlug = EMPTY_UNREAD,
   onSelectPersona,
   onOpenSettings,
+  onOpenFavorites,
   onOpenCommandPalette,
   onOpenCreateBot,
   theme,
@@ -703,6 +705,27 @@ function LeftSidebar({
                 />
               </svg>
               <span>创建新 Bot</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAccountMenuOpen(false);
+                onOpenFavorites();
+              }}
+              className="w-full px-2.5 py-2 rounded-[10px] hover:bg-[var(--bg-hover)] text-left flex items-center gap-2.5 text-[13px] text-[var(--text-primary)] transition-surface focus-ring cursor-pointer"
+            >
+              <svg
+                className="w-4 h-4 text-[var(--text-secondary)] shrink-0"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={1.75}
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8z" />
+              </svg>
+              <span>收藏的消息</span>
             </button>
             <button
               type="button"

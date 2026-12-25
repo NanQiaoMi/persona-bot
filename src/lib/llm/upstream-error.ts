@@ -77,6 +77,12 @@ export function keptReplyNotice(notice: string): string {
   return notice.replace(OFFLINE_SUFFIX, '原来的回复还在，没有改动。');
 }
 
+/** 改了重发没成功：原话和旧回复都没动 */
+export function keptEditNotice(notice: string | undefined): string {
+  const kept = '原话和原来的回复都还在，没有改动。';
+  return notice?.includes(OFFLINE_SUFFIX) ? notice.replace(OFFLINE_SUFFIX, kept) : `没连上模型，${kept}`;
+}
+
 export function degradedNoticeForReason(
   reason: DegradedReason,
   llm: { baseUrl: string; model: string; isLocalGateway: boolean }

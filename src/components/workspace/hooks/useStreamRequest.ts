@@ -106,6 +106,8 @@ export function useStreamRequest(
       deepSearchOverride?: boolean;
       kickoff?: boolean;
       regenerate?: boolean;
+      /** 改了重发：history 最后一条是改过的话，这里是原来那句 */
+      editOf?: ConversationMessage;
     }
   ) => {
     const mySessionId = ++streamSessionIdRef.current;
@@ -145,7 +147,7 @@ export function useStreamRequest(
       const res = await postChatStream(
         async (attempt) => {
           let history = historyToSend;
-          if (attempt > 0) {
+          if (attempt > 0 && !options?.editOf) {
             // 上一轮还在后台写：边等边把它写好的部分显示出来，并带进这次的上下文
             const latest = await fetchChannelMessages({ slug: requestSlug, groupId: requestGroupId });
             if (latest && isCurrentSession()) applyServerMessages(reqKey, latest, false);
@@ -156,6 +158,7 @@ export function useStreamRequest(
             groupId: requestGroupId || undefined,
             kickoff: options?.kickoff,
             regenerate: options?.regenerate,
+            editOf: options?.editOf && { id: options.editOf.id, at: options.editOf.timestamp },
             mentionedSlug: requestGroupId ? undefined : options?.mentionedSlug,
             messages: history.map(toRequestMessage),
             mode: modeToUse,
@@ -188,8 +191,9 @@ export function useStreamRequest(
             kind: "error",
             code: errBody?.code,
             message: errBody?.message || errBody?.error || fallbackMessage,
-            retryable:
-              typeof errBody?.retryable === "boolean"
+            retryable: options?.editOf
+              ? false
+              : typeof errBody?.retryable === "boolean"
                 ? errBody.retryable
                 : res.status === 409 || res.status >= 500,
           });
@@ -244,7 +248,7 @@ export function useStreamRequest(
                   typeof payload.message === "string" && payload.message
                     ? payload.message
                     : "生成回复时遇到临时异常，请稍后重试",
-                retryable: Boolean(payload.retryable),
+                retryable: Boolean(payload.retryable) && !options?.editOf,
               });
               continue;
             }
@@ -471,7 +475,8 @@ export function useStreamRequest(
           showStreamNotice({
             kind: "error",
             message: "网络连接中断，回复未能完成，请稍后重试",
-            retryable: true,
+            // 改过的话会留在编辑框里，从那里重发；这里的重试只会重发原话
+            retryable: !options?.editOf,
           });
         }
       }

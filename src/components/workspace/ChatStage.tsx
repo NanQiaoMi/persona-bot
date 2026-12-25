@@ -21,7 +21,7 @@ import ChatMessageList, { type LightboxMedia } from "./ChatMessageList";
 import { GrokMessageBody } from "./chat-message-body";
 import { useStableCallback } from "@/lib/hooks/use-stable-callback";
 import { buildConversationStarters } from "@/lib/persona/starters";
-import { regenerableReplyId } from "@/lib/chat/last-turn";
+import { editableUserId, regenerableReplyId } from "@/lib/chat/last-turn";
 import { quoteOf, SELF_QUOTE_NAME } from "@/lib/chat/quote";
 import { computeRunTargetWidth } from "@/lib/chat/bubble-runs";
 
@@ -47,6 +47,10 @@ interface ChatStageProps {
   onStopStreaming?: () => void;
   onQuickCorrect: (msgIndex: number, reason: string) => Promise<void>;
   onRegenerate: (overrideMode?: PersonaMode) => void;
+  /** 刚发的话还在等你说完、没真正发出去时，先不能改 */
+  sendPending: boolean;
+  onEditResend: (messageId: string, text: string) => Promise<boolean>;
+  onToggleFavorite: (msg: ConversationMessage) => Promise<void>;
   /** 更早的消息：none = 已经到头 */
   olderState: OlderState;
   onLoadOlder: () => Promise<void>;
@@ -131,6 +135,9 @@ export default function ChatStage({
   onStopStreaming,
   onQuickCorrect,
   onRegenerate,
+  sendPending,
+  onEditResend,
+  onToggleFavorite,
   olderState,
   onLoadOlder,
   onOpenHistory,
@@ -179,6 +186,8 @@ export default function ChatStage({
     onQuickCorrect(msgIndex, reason)
   );
   const stableRegenerate = useStableCallback((mode: PersonaMode) => onRegenerate(mode));
+  const stableEditResend = useStableCallback(onEditResend);
+  const stableToggleFavorite = useStableCallback((msg: ConversationMessage) => void onToggleFavorite(msg));
   // 正在引用的那句，跟着聊天走：切到别的聊天就不带过去
   const quoteChannel = activeGroup ? `group:${activeGroup.id}` : persona?.slug;
   const [quoting, setQuoting] = useState<{ channel?: string; quote: MessageQuote } | null>(null);
@@ -191,6 +200,10 @@ export default function ChatStage({
   const regenerableId = useMemo(
     () => (activeGroup || streaming || backgroundTypingName ? null : regenerableReplyId(messages)),
     [activeGroup, backgroundTypingName, messages, streaming]
+  );
+  const editableId = useMemo(
+    () => (activeGroup || streaming || backgroundTypingName || sendPending ? null : editableUserId(messages)),
+    [activeGroup, backgroundTypingName, messages, sendPending, streaming]
   );
 
   useEffect(() => {
@@ -755,6 +768,9 @@ export default function ChatStage({
                 regenerableId={regenerableId}
                 activeMode={activeMode}
                 onRegenerate={stableRegenerate}
+                editableId={editableId}
+                onEditResend={stableEditResend}
+                onToggleFavorite={stableToggleFavorite}
                 setLightboxMedia={setLightboxMedia}
               />
 

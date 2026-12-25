@@ -49,7 +49,8 @@ async function seed() {
   await storageRepo.savePersona(structuredClone(luXi));
   await storageRepo.savePersona({ ...structuredClone(luXi), slug: LONG_SLUG, name: '长名字', isPreset: false });
   // 超过 200 条，一部分进归档
-  await storageRepo.appendMessages('lu-xi', chat(260));
+  // 其中归档里的一条是收藏
+  await storageRepo.appendMessages('lu-xi', chat(260).map((m, i) => (i === 3 ? { ...m, favoritedAt: m.timestamp } : m)));
   await fs.writeFile(exes('lu-xi', 'corpus.json'), '{"raw":"原始语料-不外传"}');
   await storageRepo.appendMessages(LONG_SLUG, chat(3, '清空前'));
   await storageRepo.clearConversation(LONG_SLUG);
@@ -202,6 +203,7 @@ describe('恢复', () => {
       expect(content === before[file], file).toBe(true);
     }
     expect((await storageRepo.getFullConversation('lu-xi')).map((m) => m.content)).toEqual(chat(260).map((m) => m.content));
+    expect((await storageRepo.getFullConversation('lu-xi')).filter((m) => m.favoritedAt).map((m) => m.id)).toEqual(['消息-3']);
     expect(await storageRepo.getSettings()).toMatchObject({ llmModel: 'model-a', llmApiKey: '' });
   });
 

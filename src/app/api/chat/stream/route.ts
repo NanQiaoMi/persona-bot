@@ -14,6 +14,7 @@ import {
 } from '@/lib/http/body-limit';
 import { enqueueNewMediaCards } from '@/lib/media/media-jobs';
 import { parseQuote } from '@/lib/chat/quote';
+import { EditNotAppliedError, type EditTarget } from '@/lib/chat/edit-turn';
 import type { ConversationMessage, MessageQuote, PersonaMode } from '@/lib/storage/types';
 
 export const dynamic = 'force-dynamic';
@@ -210,6 +211,13 @@ function validateAndNormalizeMessages(
   return { ok: true, messages: normalized };
 }
 
+function parseEditTarget(raw: unknown): EditTarget | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const { id, at } = raw as Record<string, unknown>;
+  if (typeof id !== 'string' || !id || id.length > 128) return undefined;
+  return { id, at: typeof at === 'string' ? at : undefined };
+}
+
 /** 末尾连续的用户消息（连发合并后一起发来的那几条） */
 function trailingUserTurns(
   messages: NormalizedInputMessage[]
@@ -268,6 +276,12 @@ export async function POST(request: Request) {
       }
       normalizedMessages = validation.messages;
     }
+    if (body.editOf !== undefined) {
+      const last = normalizedMessages[normalizedMessages.length - 1];
+      if (isGroupTurn || !parseEditTarget(body.editOf) || last?.role !== 'user' || !last.content.trim()) {
+        return jsonErrorResponse(400, 'INVALID_INPUT', '只能修改单聊里你说的最后一句话', false);
+      }
+    }
 
     const key = inflightKey({ slug: slug || undefined, groupId: isGroupTurn ? groupId : undefined });
     // 只有点「停止」（/api/chat/stop）才会触发
@@ -315,6 +329,7 @@ export async function POST(request: Request) {
     const modelId = typeof body.modelId === 'string' ? body.modelId : undefined;
     const kickoff = Boolean(body.kickoff);
     const regenerate = body.regenerate === true;
+    const editOf = parseEditTarget(body.editOf);
 
     const stream = new ReadableStream({
       async start(controller) {
@@ -368,6 +383,7 @@ export async function POST(request: Request) {
             requestSticker,
             modelId,
             regenerate,
+            editOf,
             shouldSkipDelays: () => clientGone || stopController.signal.aborted,
             signal: stopController.signal,
           };
@@ -400,7 +416,10 @@ export async function POST(request: Request) {
         } catch (err) {
           // 你点了「停止」：不是故障，已经发出的分段保留，直接收尾
           if (stopController.signal.aborted) return;
-          const safeErr = classifyStreamError(err);
+          const safeErr =
+            err instanceof EditNotAppliedError
+              ? { code: err.code, message: err.message, retryable: false }
+              : classifyStreamError(err);
           console.error('[chat/stream] turn execution error:', safeErr.code);
           if (!clientGone) {
             try {

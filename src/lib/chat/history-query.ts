@@ -53,6 +53,16 @@ function snippetOf(text: string, term: string | undefined): string {
   return `${start > 0 ? '…' : ''}${flat.slice(start, end)}${end < flat.length ? '…' : ''}`;
 }
 
+/** 列表里的一行：谁、什么时候、说了什么 */
+export function historyHit(m: ConversationMessage, title: string, term?: string): HistoryHit {
+  return {
+    id: m.id,
+    speaker: speakerName(m, title),
+    timestamp: m.timestamp,
+    snippet: snippetOf(messagePreviewText(m) || '[图片]', term),
+  };
+}
+
 /** 多个词用空格隔开，要全部出现；from / to 为毫秒时间戳，含头不含尾。结果从新到旧 */
 export function searchHistory(
   all: ConversationMessage[],
@@ -76,12 +86,7 @@ export function searchHistory(
     if (!terms.every((t) => lower.includes(t))) continue;
     total += 1;
     if (hits.length < limit) {
-      hits.push({
-        id: m.id,
-        speaker: speakerName(m, opts.title),
-        timestamp: m.timestamp,
-        snippet: snippetOf(text || '[图片]', terms[0]),
-      });
+      hits.push(historyHit(m, opts.title, terms[0]));
     }
   }
   return { hits, total };
