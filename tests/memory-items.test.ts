@@ -157,7 +157,7 @@ describe('存储与接口', () => {
       expect((await call({ action: 'delete', line: item.line, raw: item.raw })).status).toBe(200);
     }
     modelSays = JSON.stringify({
-      memories: ['用户最爱吃辣火锅'], habits: ['用户平时最爱吃辣火锅'],
+      memories: [{ text: '用户最爱吃辣火锅', quote: said }], habits: ['用户平时最爱吃辣火锅'],
       userImpression: { summary: '最爱吃辣火锅', observedHabits: ['平时最爱吃辣火锅'] },
     });
     for (let i = 0; i < 5; i += 1) {

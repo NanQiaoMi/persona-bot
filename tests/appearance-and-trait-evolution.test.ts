@@ -273,7 +273,7 @@ describe('Appearance Anchor & Personality Trait Evolution', () => {
               {
                 message: {
                   content: JSON.stringify({
-                    memories: ['约定拍照戴金丝眼镜穿米白毛衣'],
+                    memories: [{ text: '约定拍照戴金丝眼镜穿米白毛衣', quote: '下次拍照记得戴那副金丝眼镜' }],
                     habits: ['聊天时容易对朋友护短'],
                     styleRules: ['口语简短自然少用书面语'],
                     newPersonalityTags: ['护短', '温柔', '爱操心'],

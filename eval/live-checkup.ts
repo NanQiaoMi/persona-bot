@@ -214,6 +214,7 @@ async function run() {
         note(`整理出：${result.addedMemories.join('；') || '（无）'}`);
         check('用上了模型', result.usedLLM);
         const text = (await items()).map((m) => m.text).join('\n');
+        check('没有把角色自己的喜好记成你们的', !/蓝调|木栈道|冰手冲|共同喜欢|都喜欢/.test(result.addedMemories.join('\n')));
         for (const word of ['花生', '成都', '小满']) check(`记下${word}`, text.includes(word));
         let deleted = false;
         for (let i = 0; i < 6; i += 1) {

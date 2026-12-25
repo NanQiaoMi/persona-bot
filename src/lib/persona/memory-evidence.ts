@@ -1,0 +1,22 @@
+/**
+ * 新记忆要有出处：模型必须附上你的原话，程序在聊天里核对得上才写入。
+ * 否则模型会把角色设定里自带的喜好（如「都喜欢海边木栈道」）当成你们聊过的事记下来。
+ */
+const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/** 引文确实出自你说过的话。允许连着引几句、用省略号跳过中间；太短的只有整条消息就是它时才算 */
+export function isUserQuote(quote: string, userMessages: string[]): boolean {
+  const said = userMessages.map(plain);
+  const all = said.join('');
+  const parts = quote.split(/…+|\.{3,}/).map(plain).filter(Boolean);
+  return parts.length > 0 && parts.every((part) => (part.length >= 4 ? all.includes(part) : said.includes(part)));
+}
+
+/** 从模型给的条目里挑出有出处的；没附原话或对不上的不要 */
+export function memoriesWithEvidence(list: unknown, userMessages: string[]): string[] {
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((item) => {
+    const { text, quote } = (item ?? {}) as { text?: unknown; quote?: unknown };
+    return typeof text === 'string' && typeof quote === 'string' && isUserQuote(quote, userMessages) ? [text] : [];
+  });
+}
