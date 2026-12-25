@@ -1,12 +1,17 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { executeGrokChatTurn, mergeStreamDelta, splitLiveBursts } from '@/lib/grok/stream-orchestrator';
+import { createStreamMerger, executeGrokChatTurn, splitLiveBursts } from '@/lib/grok/stream-orchestrator';
 import { chatCompletion, resolveLlmConfig } from '@/lib/llm/client';
+import { SELF_SEARCH_TONE_PROMPT } from '@/lib/persona/prompts';
 import { storageRepo } from '@/lib/storage/repository';
 import chunks from './fixtures/gateway-snapshot-stream.json';
+import chunks2 from './fixtures/gateway-snapshot-stream-2.json';
 
 /** 录自真网关：模型自己联网时，整段累积文本会夹着短片段反复重发 */
 const full = chunks.at(-1) || chunks.at(-2)!;
-const merge = (list: string[]) => list.reduce((acc, c) => mergeStreamDelta(acc, c), '');
+const merge = (list: string[]) => {
+  const push = createStreamMerger();
+  return list.reduce((_, c) => push(c), '');
+};
 
 beforeEach(() => storageRepo.saveSettings({ llmApiKey: 'k', llmBaseUrl: 'http://127.0.0.1:9/v1' }));
 afterEach(() => vi.restoreAllMocks());
@@ -19,6 +24,35 @@ it('重发的整段快照不会拼成几遍', () => {
   }
 });
 
+it('整段重发比已收到的短很多时也认得出（第二份真网关录音）', () => {
+  expect(merge(chunks2)).toBe(chunks2.reduce((a, c) => (c.length > a.length ? c : a), ''));
+});
+
+/** 固定种子的随机数，结果可重现 */
+const seeded = (seed: number) => () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+
+it('各种切法：重发的流还原成原文，普通的流一个字不少', () => {
+  const texts = [full, chunks2.at(-1)!, '我觉得可以。我觉得行。哈哈哈哈哈哈哈哈哈哈哈哈哈哈哈哈笑死，我觉得可以，我觉得真的可以，周末就去吧，别再犹豫了'];
+  const bad: string[] = [];
+  for (let seed = 1; seed <= 300; seed += 1) {
+    const rand = seeded(seed);
+    const text = texts[seed % texts.length];
+    const max = 2 + Math.floor(rand() * 45);
+    const parts: string[] = [];
+    for (let i = 0; i < text.length; ) {
+      const n = 1 + Math.floor(rand() * max);
+      parts.push(text.slice(i, i + n));
+      i += n;
+    }
+    if (merge(parts) !== text) bad.push(`普通 ${seed}`);
+    // 网关的样子：新的一段先发，再发「到上一段为止的整段」和这一段
+    const resent: string[] = [];
+    parts.forEach((part, i) => resent.push(part, parts.slice(0, i).join(''), part));
+    if (merge([...resent.filter(Boolean), text, text]) !== text) bad.push(`重发 ${seed}`);
+  }
+  expect(bad).toEqual([]);
+});
+
 it('正常的增量里又说到开头那句，不会被当成快照丢掉前文', () => {
   const text = ['周末去哈尔滨看冰雕怎么样', '，我觉得可以。先订酒店，再买票，路上记得多穿一点，别冻着了', '周末去哈尔滨看冰雕', '，说走就走'];
   expect(merge(text)).toBe(text.join(''));
@@ -26,7 +60,9 @@ it('正常的增量里又说到开头那句，不会被当成快照丢掉前文'
 
 it('整轮回复里没有重复，也不露出引用和卡片标记', async () => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
-    if (!JSON.parse(String(init?.body)).stream) return Response.json({ choices: [{ message: { content: '' } }] });
+    const sent = JSON.parse(String(init?.body));
+    if (sent.stream) expect(sent.messages[0].content.endsWith(SELF_SEARCH_TONE_PROMPT)).toBe(true);
+    if (!sent.stream) return Response.json({ choices: [{ message: { content: '' } }] });
     const body = chunks.map((content) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`).join('') + 'data: [DONE]\n\n';
     return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
   });
@@ -48,6 +84,25 @@ it('网关一时忙时重试一次；其他错误不重试', async () => {
   expect(spy).toHaveBeenCalledTimes(2);
   await expect(ask()).rejects.toThrow('400');
   expect(spy).toHaveBeenCalledTimes(3);
+});
+
+it('卡片连同只为它写的小标题一起去掉，正常的话不受影响', () => {
+  // 前两段录自真网关
+  const text = [
+    '再慢慢逛到喜洲', '', '攻略参考：<Link ref="turn1search0" title="洱海两日游路线"/>', '',
+    '等天黑再拍冰雕', '', '<text color="secondary" size="xs">推荐地点</text>', '<MapWidgetV3 points={[{"ref":"turn1business1"}]}/>', '',
+    '### 景区位置', '', '<MapWidgetV3 points={[{"ref":"turn1business2"}]} title="位置" />', '',
+    '还有个小提醒：', '多穿点 <Cite refs={["turn1search0"]}/>', '',
+    '那就这么定了', '<AsyncImageGroup query={["a"]} layout="bento"/>', '我请客',
+  ].join('\n');
+  expect(splitLiveBursts(text)[0].split(/\n+/).map((l) => l.trim())).toEqual([
+    '再慢慢逛到喜洲', '等天黑再拍冰雕', '还有个小提醒：', '多穿点', '那就这么定了', '我请客',
+  ]);
+});
+
+it('地名这类实体去掉标记后留下名字', () => {
+  expect(splitLiveBursts('**10:00｜<Entity ref="turn1business12" value="中央大街"/>**\n<Entity value="防洪纪念塔" category="poi"/>也去')[0])
+    .toBe('**10:00｜中央大街**\n防洪纪念塔也去');
 });
 
 it('引用标记的空壳不显示', () => {
