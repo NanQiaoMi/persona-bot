@@ -98,7 +98,7 @@ describe('WeChat-style Moments Backend & API', () => {
     }
   });
 
-  it('adds user comment and generates persona-styled auto reply', async () => {
+  it('模型不可用时：评论照样保存，不拿套话当回复', async () => {
     const slug = `moments-comment-${Date.now()}`;
     const persona = makePersona(slug);
     await storageRepo.savePersona(persona);
@@ -113,13 +113,11 @@ describe('WeChat-style Moments Backend & API', () => {
         '这张风景太好看了，下次带我一起去！'
       );
 
-      expect(res.replyComment).toBeTruthy();
-      expect(res.replyComment?.isUser).toBe(false);
-      expect(res.replyComment?.replyToName).toBe('我');
+      expect(res.replyComment).toBeUndefined();
 
       const post = res.posts.find((p) => p.id === targetId);
       expect(post?.comments.some((c) => c.isUser && c.content.includes('带我一起去'))).toBe(true);
-      expect(post?.comments.some((c) => !c.isUser && c.id === res.replyComment?.id)).toBe(true);
+      expect(post?.comments.at(-1)?.isUser).toBe(true);
     } finally {
       await storageRepo.deletePersona(slug);
     }

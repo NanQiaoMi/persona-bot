@@ -17,7 +17,7 @@ import { beginInflight, endInflight } from '@/lib/chat/inflight';
 import { GENERATED_MEDIA_DIR } from '@/lib/grok/image-generator';
 import { getMediaUsage } from '@/lib/media/media-cleanup';
 import { resolveDataRoot, storageRepo } from '@/lib/storage/repository';
-import type { ConversationMessage, PersonaRecord } from '@/lib/storage/types';
+import type { ConversationMessage, MyMoment, PersonaRecord } from '@/lib/storage/types';
 
 const root = resolveDataRoot();
 const data = (...p: string[]) => path.join(root, '.data', ...p);
@@ -33,6 +33,10 @@ const chat = (n: number, tag = '消息'): ConversationMessage[] =>
     content: `${tag}${i}`,
     timestamp: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
   }));
+
+const myMoment = (content: string): MyMoment => ({
+  id: content, content, visibleTo: ['lu-xi'], likes: [], comments: [], pending: [], createdAt: '2026-12-01T00:00:00.000Z',
+});
 
 let luXi: PersonaRecord;
 let groupId = '';
@@ -64,6 +68,7 @@ async function seed() {
     llmBaseUrl: 'http://127.0.0.1:8000/v1',
     llmModel: 'model-a',
   });
+  await storageRepo.updateMyMoments(() => [myMoment('备份前发的')]);
   await fs.writeFile(data('access-code'), 'open-sesame');
   await fs.mkdir(GENERATED_MEDIA_DIR, { recursive: true });
   await fs.writeFile(path.join(GENERATED_MEDIA_DIR, 'pic-1.png'), Buffer.from([1, 2, 3, 0, 255]));
@@ -205,6 +210,23 @@ describe('恢复', () => {
     expect((await storageRepo.getFullConversation('lu-xi')).map((m) => m.content)).toEqual(chat(260).map((m) => m.content));
     expect((await storageRepo.getFullConversation('lu-xi')).filter((m) => m.favoritedAt).map((m) => m.id)).toEqual(['消息-3']);
     expect(await storageRepo.getSettings()).toMatchObject({ llmModel: 'model-a', llmApiKey: '' });
+  });
+
+  it('你发的朋友圈：没勾选就不动，勾选才替换，还能撤回；内容不对的不收', async () => {
+    const backup = await makeBackup();
+    await storageRepo.updateMyMoments((posts) => [myMoment('备份后发的'), ...posts]);
+    const contents = async () => (await storageRepo.getMyMoments()).map((p) => p.content);
+    const first = await inspect(backup);
+    expect(first.moments).toEqual({ backup: 1, current: 2 });
+    await post({ action: 'apply', id: first.id, settings: false, items: ['exes/lu-xi'] });
+    expect(await contents()).toEqual(['备份后发的', '备份前发的']);
+    const { body } = await post({ action: 'apply', id: (await inspect(backup)).id, settings: false, items: ['my-moments.json'] });
+    expect(await contents()).toEqual(['备份前发的']);
+    expect((await post({ action: 'undo', id: body.rollbackId })).body.success).toBe(true);
+    expect(await contents()).toEqual(['备份后发的', '备份前发的']);
+
+    const bad = await forge(backup, (files) => void files.set('my-moments.json', Buffer.from('[{"id":1}]')));
+    expect((await post({ action: 'inspect', id: await upload(bad) })).body.success).toBe(false);
   });
 
   it('替换已有数据后可以撤回，撤回后还能再换回来；备份之外的角色不受影响', async () => {

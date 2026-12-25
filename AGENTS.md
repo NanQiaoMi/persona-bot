@@ -25,6 +25,7 @@ PersonaBot 是一个将**真实聊天记录蒸馏人物灵魂（五层人格 + �
 - `src/lib/ui/read-aloud.ts` — 朗读：只用浏览器自带语音合成，声音与语速按角色存在当前浏览器；新消息实时到达处调用 `readNewMessage`，加载旧记录不调用
 - `src/lib/usage/` — 模型调用的用量日志与后台调用开关；凡是请求模型、生图、搜索服务都要包在 `meterCall` 里，日志不写正文、地址和密钥
 - `src/lib/persona/` — 内置 Grok 标杆角色库、全套重写 Prompt、纯 TS 五阶段蒸馏引擎、性格思维与作息引擎、自动记忆与习惯自进化 (`evolution.ts`)、记忆逐条管理与「不要再记」(`memory-items.ts`)、「关于我」(`about-me.ts`)、往事检索 (`episodic-recall.ts`) 与 Prompt 组装器
+- `src/lib/persona/my-moments.ts` — 你发的朋友圈（`.data/my-moments.json`）：可见范围、错开的点赞与评论、回复；`moment-directive.ts` 让单聊接得上，群里一律不带
 - `src/lib/proactive/` — 主动消息：`outreach-service.ts`（随机找你，受概率与次数限制）与 `date-service.ts`（到点提醒、生日，准点且每条只发一次）
 - `src/lib/grok/` — DeepSearch 联网、人格模式修饰器、时间感知主动破冰、SSE 流式编排器
 - `src/lib/emotion/` — PAD 三维情绪状态机、6 原型脾气/4 档关系阶段、时间衰减与好感度引擎

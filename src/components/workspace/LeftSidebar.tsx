@@ -23,6 +23,7 @@ interface LeftSidebarProps {
   onSelectPersona: (slug: string) => void;
   onOpenSettings: () => void;
   onOpenFavorites: () => void;
+  onOpenMyMoments: () => void;
   onOpenCommandPalette: () => void;
   onOpenCreateBot: () => void;
   theme: "dark" | "light";
@@ -106,6 +107,7 @@ function LeftSidebar({
   onSelectPersona,
   onOpenSettings,
   onOpenFavorites,
+  onOpenMyMoments,
   onOpenCommandPalette,
   onOpenCreateBot,
   theme,
@@ -705,6 +707,28 @@ function LeftSidebar({
                 />
               </svg>
               <span>创建新 Bot</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAccountMenuOpen(false);
+                onOpenMyMoments();
+              }}
+              className="w-full px-2.5 py-2 rounded-[10px] hover:bg-[var(--bg-hover)] text-left flex items-center gap-2.5 text-[13px] text-[var(--text-primary)] transition-surface focus-ring cursor-pointer"
+            >
+              <svg
+                className="w-4 h-4 text-[var(--text-secondary)] shrink-0"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={1.75}
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="8.4" />
+                <circle cx="12" cy="12" r="3.2" />
+              </svg>
+              <span>我的朋友圈</span>
             </button>
             <button
               type="button"

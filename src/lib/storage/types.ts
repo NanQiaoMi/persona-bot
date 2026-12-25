@@ -401,6 +401,29 @@ export interface MomentComment {
   isUser: boolean;
   content: string;
   replyToName?: string;
+  /** 你的评论是回复哪个角色的 */
+  replyToSlug?: string;
+  createdAt: string;
+}
+
+/** 排好还没到点的互动 */
+export interface MyMomentReaction {
+  slug: string;
+  kind: 'like' | 'comment';
+  at: string;
+}
+
+/** 你发的一条朋友圈 */
+export interface MyMoment {
+  id: string;
+  content: string;
+  imageUrl?: string;
+  /** 照片拍了什么 */
+  photoNote?: string;
+  visibleTo: 'all' | string[];
+  likes: Array<{ slug: string; name: string }>;
+  comments: MomentComment[];
+  pending: MyMomentReaction[];
   createdAt: string;
 }
 

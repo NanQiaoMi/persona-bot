@@ -14,6 +14,7 @@ interface Summary {
 }
 
 const API = "/api/backup/restore";
+const MY_MOMENTS = "my-moments.json";
 const CHUNK_BYTES = 8 * 1024 * 1024;
 
 const buttonClass =
@@ -146,7 +147,7 @@ export default function BackupPanel({
 
   /** only：只预先勾选这些；不传就全选 */
   const showPreview = (next: BackupPreview, only?: string[]) => {
-    const all = [...next.personas.map((i) => `exes/${i.id}`), ...next.groups.map((i) => `groups/${i.id}`)];
+    const all = [...next.personas.map((i) => `exes/${i.id}`), ...next.groups.map((i) => `groups/${i.id}`), ...(next.moments ? [MY_MOMENTS] : [])];
     setPicked(new Set(only ? all.filter((k) => only.includes(k)) : all));
     // 会清掉 Key 的设置默认不恢复，由你自己勾选
     setWithSettings(Boolean(next.settings && !next.settings.clearsKey && (!only || only.includes("settings"))));
@@ -218,11 +219,12 @@ export default function BackupPanel({
       ...preview.personas.filter((i) => i.replaces && picked.has(`exes/${i.id}`)),
       ...preview.groups.filter((i) => i.replaces && picked.has(`groups/${i.id}`)),
     ].length;
+    const replacesMoments = Boolean(preview.moments?.current) && picked.has(MY_MOMENTS);
     const ok = await confirmDialog({
       title: "用这份备份恢复？",
-      description: `${replaced > 0 ? `会整个替换 ${replaced} 个已有的角色或群，包括聊天记录。` : "不会替换已有的角色或群。"}换下来的旧数据保留 7 天，可以撤回。`,
+      description: `${replaced > 0 ? `会整个替换 ${replaced} 个已有的角色或群，包括聊天记录。` : "不会替换已有的角色或群。"}${replacesMoments ? "你现在的朋友圈也会被替换。" : ""}换下来的旧数据保留 7 天，可以撤回。`,
       confirmText: "恢复",
-      danger: replaced > 0,
+      danger: replaced > 0 || replacesMoments,
     });
     if (!ok) return;
     await run("正在恢复…", async () => {
@@ -353,6 +355,20 @@ export default function BackupPanel({
           </p>
           <ItemList title="角色与单聊" prefix="exes" items={preview.personas} picked={picked} onPick={pick} />
           <ItemList title="群聊" prefix="groups" items={preview.groups} picked={picked} onPick={pick} />
+          {preview.moments && (
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={picked.has(MY_MOMENTS)}
+                onChange={(e) => pick(MY_MOMENTS, e.target.checked)}
+                className="h-4 w-4 shrink-0 accent-[var(--accent-teal)]"
+              />
+              <span className="flex-1">你发的朋友圈</span>
+              <span className="shrink-0 tabular-nums text-[var(--text-muted)]">
+                {preview.moments.current ? `替换：${preview.moments.current} 条 → ${preview.moments.backup} 条` : `新增：${preview.moments.backup} 条`}
+              </span>
+            </label>
+          )}
           <p>
             {preview.includesMedia
               ? `图片：新增 ${preview.media.added} 张${preview.media.replaced ? `，替换 ${preview.media.replaced} 张` : ""}。`
