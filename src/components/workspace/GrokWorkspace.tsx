@@ -1,5 +1,6 @@
 "use client";
 
+import { stopReading } from "@/lib/ui/read-aloud";
 import { useCallback, useEffect, useState } from "react";
 import SplashScreen, { shouldShowSplash } from "./SplashScreen";
 import { useStableCallback } from "@/lib/hooks/use-stable-callback";
@@ -164,6 +165,8 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
     clearPersonaUnread,
     flushPendingBurst,
   });
+  // 换了聊天或离开页面：不再接着读
+  useEffect(() => stopReading, [activeSlug, activeGroupId]);
   // 点系统通知时进入那个聊天
   useEffect(() => {
     openPersonaRef.current = handleSelectPersona;

@@ -85,7 +85,6 @@ export default function SettingsModal({
     serperApiKey: "",
     defaultThinkMode: true,
     defaultDeepSearch: true,
-    autoVoicePlayback: false,
     theme: "light",
   });
   const [saving, setSaving] = useState(false);

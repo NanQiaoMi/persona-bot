@@ -21,7 +21,6 @@ const TEST_SETTINGS: RuntimeSettings = {
   serperApiKey: '',
   defaultThinkMode: true,
   defaultDeepSearch: false,
-  autoVoicePlayback: false,
   theme: 'light',
 };
 

@@ -1,6 +1,8 @@
 "use client";
 
 import type { StreamingState } from "@/lib/chat/stream-state";
+import { stopReading } from "@/lib/ui/read-aloud";
+import { useReadingId } from "./hooks/useReadAloud";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OlderState } from "./hooks/useOlderMessages";
 import LineIcon from "./LineIcon";
@@ -24,6 +26,9 @@ import { buildConversationStarters } from "@/lib/persona/starters";
 import { editableUserId, regenerableReplyId } from "@/lib/chat/last-turn";
 import { quoteOf, SELF_QUOTE_NAME } from "@/lib/chat/quote";
 import { computeRunTargetWidth } from "@/lib/chat/bubble-runs";
+
+const FLOATING_PILL =
+  "pointer-events-auto inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full surface-popover border border-[var(--border-hairline)] text-[11.5px] font-medium tracking-[-0.008em] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)] active:scale-[0.97] transition-interactive focus-ring cursor-pointer";
 
 interface ChatStageProps {
   persona: PersonaRecord | null;
@@ -175,6 +180,7 @@ export default function ChatStage({
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [droppedImage, setDroppedImage] = useState<string | null>(null);
   const [sharedToast, setSharedToast] = useState(false);
+  const readingId = useReadingId();
   const [lightboxMedia, setLightboxMedia] = useState<LightboxMedia | null>(null);
   // 传给 memo 列表的回调：引用固定，内部总是调最新版本
   const stableSelectPersona = useStableCallback((slug: string) => onSelectPersona?.(slug));
@@ -903,29 +909,41 @@ export default function ChatStage({
         />
       )}
 
-      {/* Scroll-to-Bottom Floating Pill */}
-      {showScrollBottom && (
-        <div className="pointer-events-none absolute bottom-[92px] inset-x-0 z-20 flex justify-center animate-fade-in">
-          <button
-            type="button"
-            onClick={scrollToBottom}
-            className="pointer-events-auto inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full surface-popover border border-[var(--border-hairline)] text-[11.5px] font-medium tracking-[-0.008em] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)] active:scale-[0.97] transition-interactive focus-ring cursor-pointer"
-          >
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+      {/* 输入框上方的浮动按钮：停止朗读、回到最新 */}
+      {(showScrollBottom || readingId) && (
+        <div className="pointer-events-none absolute bottom-[92px] inset-x-0 z-20 flex justify-center gap-2 animate-fade-in">
+          {readingId && (
+            <button
+              type="button"
+              onClick={stopReading}
+              className={FLOATING_PILL}
             >
-              <path d="M12 5v14M6 13l6 6 6-6" />
-            </svg>
-            <span>回到最新消息</span>
-          </button>
+              <span className="w-2 h-2 rounded-[2px] bg-[var(--accent-teal)]" aria-hidden="true" />
+              <span>停止朗读</span>
+            </button>
+          )}
+          {showScrollBottom && (
+            <button
+              type="button"
+              onClick={scrollToBottom}
+              className={FLOATING_PILL}
+            >
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 5v14M6 13l6 6 6-6" />
+              </svg>
+              <span>回到最新消息</span>
+            </button>
+          )}
         </div>
       )}
 

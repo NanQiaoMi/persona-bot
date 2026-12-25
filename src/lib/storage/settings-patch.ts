@@ -91,10 +91,6 @@ export function parseSettingsFields(
     patch.defaultDeepSearch = body.defaultDeepSearch;
   }
 
-  if (typeof body.autoVoicePlayback === 'boolean') {
-    patch.autoVoicePlayback = body.autoVoicePlayback;
-  }
-
   if (typeof body.autoBackup === 'boolean') {
     patch.autoBackup = body.autoBackup;
   }

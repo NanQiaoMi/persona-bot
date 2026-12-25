@@ -1,3 +1,4 @@
+import { stopReading, unlockSpeech } from "@/lib/ui/read-aloud";
 import type { ConversationMessage, MessageQuote, PersonaMode } from "@/lib/storage/types";
 import { channelKey, fetchChannelMessages, requestStopTurn } from "@/lib/chat/switch-sync";
 import { showToast } from "@/lib/ui/feedback";
@@ -75,7 +76,10 @@ export function useSendMessage(
     if (streaming) return;
     // 刚切换角色、新角色的聊天记录还没加载完：先不发（输入框内容保留），避免带上上一个角色的消息
     if (!activeGroupIdRef.current && loadedChannelSlugRef.current !== activeSlugRef.current) return;
-    // 你一开口：没播完的群友闲聊立刻显示，再发你的话
+    // 你一开口：正在读的马上停
+    stopReading();
+    unlockSpeech();
+    // 没播完的群友闲聊立刻显示，再发你的话
     flushAmbientPlayback();
     lastUserActivityRef.current = Date.now();
 
@@ -137,6 +141,7 @@ export function useSendMessage(
   ) => {
     if (!text.trim() || streaming) return;
     if (!activeGroupIdRef.current && loadedChannelSlugRef.current !== activeSlugRef.current) return;
+    unlockSpeech();
     // 快捷入口要求联网时只对这一条生效，不再顺手把联网开关一直打开
     const userMsg: ConversationMessage = {
       id: `msg_${Date.now()}_u`,
@@ -162,6 +167,7 @@ export function useSendMessage(
     if (activeGroupIdRef.current) return;
     const lastUserIdx = messages.findLastIndex((m) => m.role === "user");
     if (lastUserIdx === -1) return;
+    unlockSpeech();
     const modeToUse = overrideMode || activeMode;
     if (overrideMode) setActiveMode(overrideMode);
     const truncated = messages.slice(0, lastUserIdx + 1);
@@ -186,6 +192,7 @@ export function useSendMessage(
     const lastUserIdx = messages.findLastIndex((m) => m.role === "user");
     const original = messages[lastUserIdx];
     if (!original || original.id !== messageId) return false;
+    unlockSpeech();
     const slug = activeSlugRef.current;
     const key = channelKey({ slug });
     lastUserActivityRef.current = Date.now();
@@ -215,6 +222,7 @@ export function useSendMessage(
   };
 
   const handleClearHistory = async () => {
+    stopReading();
     const target = { slug: activeSlugRef.current, groupId: activeGroupIdRef.current };
     const key = channelKey(target);
     streamAbortRef.current?.abort();

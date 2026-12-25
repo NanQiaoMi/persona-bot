@@ -92,7 +92,6 @@ export const DEFAULT_RUNTIME_SETTINGS: RuntimeSettings = {
   serperApiKey: '',
   defaultThinkMode: true,
   defaultDeepSearch: true,
-  autoVoicePlayback: false,
   theme: 'light',
 };
 

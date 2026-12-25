@@ -80,6 +80,8 @@ interface GroupMessageRowProps {
   onBubbleClick?: (e: MouseEvent<HTMLElement>) => void;
   onQuote?: () => void;
   onToggleFavorite?: () => void;
+  onSpeak?: () => void;
+  speaking?: boolean;
 }
 
 const BUBBLE_CLASS = GROUP_BUBBLE_SURFACE;
@@ -97,6 +99,8 @@ export function GroupMessageRow({
   onBubbleClick,
   onQuote,
   onToggleFavorite,
+  onSpeak,
+  speaking,
 }: GroupMessageRowProps) {
   const bot = msg.fromBot;
   const text = msg.content || "";
@@ -171,6 +175,8 @@ export function GroupMessageRow({
               copyText={text}
               open={actionsOpen}
               onQuote={onQuote}
+              onSpeak={onSpeak}
+              speaking={speaking}
               favorited={Boolean(msg.favoritedAt)}
               onToggleFavorite={onToggleFavorite}
             />

@@ -21,6 +21,8 @@ import PageArtifactCard from "./PageArtifactCard";
 import ThoughtSearchTrace from "./ThoughtSearchTrace";
 import MediaPendingCard from "./MediaPendingCard";
 import MessageActions, { tapRevealsActions } from "./MessageActions";
+import { messageSpeech, toggleReading } from "@/lib/ui/read-aloud";
+import { useReadingId } from "./hooks/useReadAloud";
 import QuoteLine from "./QuoteLine";
 import RegeneratePanel from "./RegeneratePanel";
 import EditMessagePanel from "./EditMessagePanel";
@@ -83,7 +85,7 @@ function ChatMessageList({
   onToggleFavorite,
   setLightboxMedia,
 }: ChatMessageListProps) {
-  const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const readingId = useReadingId();
   const [expandedReportsId, setExpandedReportsId] = useState<string | null>(null);
   // 触屏点开了哪条消息的操作
   const [openActionsKey, setOpenActionsKey] = useState<string | null>(null);
@@ -149,20 +151,9 @@ function ChatMessageList({
     }
   };
 
-  const speakMessage = (id: string, text: string) => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
-    if (speakingId === id) {
-      setSpeakingId(null);
-      return;
-    }
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = "zh-CN";
-    utter.rate = 1.05;
-    utter.onend = () => setSpeakingId(null);
-    utter.onerror = () => setSpeakingId(null);
-    setSpeakingId(id);
-    window.speechSynthesis.speak(utter);
+  const speak = (id: string, slug: string | undefined, text: string) => {
+    setOpenActionsKey(null);
+    toggleReading(id, slug || persona.slug, text);
   };
 
   const mascotCfg = getMascotConfigForPersona(persona.slug, persona.profile);
@@ -241,6 +232,8 @@ function ChatMessageList({
                           onBubbleClick={(e) => toggleActions(e, msg.id)}
                           onQuote={() => quote(msg)}
                           onToggleFavorite={() => toggleFavorite(msg)}
+                          onSpeak={() => speak(msg.id, msg.fromBot?.slug, messageSpeech(msg))}
+                          speaking={readingId === msg.id}
                           botCreatedExists={
                             msg.botCreated
                               ? personas.some((p) => p.slug === msg.botCreated!.slug)
@@ -521,6 +514,8 @@ function ChatMessageList({
                           copyText={visibleBursts.join("\n")}
                           open={correctingIdx === idx || regenerateOpen || openActionsKey === aiMsgKey}
                           onQuote={() => quote(msg)}
+                          onSpeak={() => speak(aiMsgKey, msg.fromBot?.slug, messageSpeech(msg))}
+                          speaking={readingId === aiMsgKey}
                           onCorrect={
                             canCorrect
                               ? () => {
@@ -732,13 +727,13 @@ function ChatMessageList({
                               key={cIdx}
                               type="button"
                               onClick={() =>
-                                speakMessage(`${msg.id}-v-${cIdx}`, card.caption)
+                                speak(`${msg.id}-v-${cIdx}`, msg.fromBot?.slug, card.caption)
                               }
                               className="w-full px-3.5 py-2.5 rounded-[16px] bg-[var(--surface-card)] border border-[var(--border-hairline)] shadow-[0_1px_3px_rgba(0,0,0,0.03)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] flex items-center justify-between gap-3 text-left transition-interactive hover:border-[var(--border-strong)] hover:bg-[var(--surface-card-hover)] focus-ring cursor-pointer"
                             >
                               <div className="flex items-center gap-2.5 min-w-0">
                                 <span className="w-7 h-7 rounded-full bg-[var(--accent-teal)]/12 text-[var(--accent-teal)] flex items-center justify-center text-xs shrink-0">
-                                  {speakingId === `${msg.id}-v-${cIdx}` ? "🔊" : "▶"}
+                                  {readingId === `${msg.id}-v-${cIdx}` ? "🔊" : "▶"}
                                 </span>
                                 <div className="min-w-0">
                                   <div className="type-mono-num text-xs font-semibold text-[var(--text-primary)]">
@@ -750,7 +745,7 @@ function ChatMessageList({
                                 </div>
                               </div>
                               <span className="text-[11px] text-[var(--accent-teal)] font-medium shrink-0">
-                                点击播放
+                                {readingId === `${msg.id}-v-${cIdx}` ? "点击停止" : "点击播放"}
                               </span>
                             </button>
                           );

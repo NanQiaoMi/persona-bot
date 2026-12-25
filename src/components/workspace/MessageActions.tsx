@@ -77,6 +77,9 @@ interface MessageActionsProps {
   onToggleFavorite?: () => void;
   /** 没有气泡可以点的消息（只有图片）：触屏上一直显示 */
   touchVisible?: boolean;
+  /** 朗读这条：只有 TA 说的话有 */
+  onSpeak?: () => void;
+  speaking?: boolean;
   /** 收藏标记靠哪边：贴着气泡的那边 */
   markSide?: "left" | "right";
   className?: string;
@@ -98,6 +101,8 @@ export default function MessageActions({
   favorited = false,
   onToggleFavorite,
   touchVisible = false,
+  onSpeak,
+  speaking = false,
   markSide = "left",
   className = "",
 }: MessageActionsProps) {
@@ -151,6 +156,11 @@ export default function MessageActions({
       {onQuote && (
         <ActionButton label="引用回复" onClick={onQuote}>
           <Icon d="M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6v1" />
+        </ActionButton>
+      )}
+      {onSpeak && (
+        <ActionButton label={speaking ? "停止朗读" : "朗读"} active={speaking} onClick={onSpeak}>
+          <Icon d={speaking ? "M7 7h10v10H7z" : "M4 10v4h3.5L12 18V6L7.5 10zM15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10"} />
         </ActionButton>
       )}
       {onEdit && (

@@ -342,7 +342,6 @@ export interface RuntimeSettings {
   serperApiKey: string;
   defaultThinkMode: boolean;
   defaultDeepSearch: boolean;
-  autoVoicePlayback: boolean;
   theme: 'dark' | 'light';
   /** 后台提醒；没设置过就是关闭 */
   backgroundNotify?: BackgroundNotifySettings;

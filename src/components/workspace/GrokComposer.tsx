@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { PERSONA_MODES } from "@/lib/grok/persona-modes";
 import { MessageQuote, PersonaMode, PersonaSummary } from "@/lib/storage/types";
 import { showToast } from "@/lib/ui/feedback";
-import { voiceInputProblem } from "@/lib/ui/voice-input";
+import { setListening } from "@/lib/ui/read-aloud";
+import { confirmVoiceInput, voiceInputProblem } from "@/lib/ui/voice-input";
 import BlobMascot, { getMascotConfigForPersona } from "./BlobMascot";
 import LineIcon from "./LineIcon";
 
@@ -91,7 +92,13 @@ export default function GrokComposer({
     valueRef.current = value;
     onChangeRef.current = onChange;
   });
-  useEffect(() => () => recognitionRef.current?.stop(), []);
+  useEffect(
+    () => () => {
+      recognitionRef.current?.stop();
+      setListening(false);
+    },
+    []
+  );
   const textInputRef = useRef<HTMLTextAreaElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const plusBtnRef = useRef<HTMLButtonElement>(null);
@@ -236,7 +243,7 @@ export default function GrokComposer({
     setMenuOpen(false);
   };
 
-  const handleVoiceInput = () => {
+  const handleVoiceInput = async () => {
     if (recognitionRef.current) {
       recognitionRef.current.stop();
       return;
@@ -254,10 +261,12 @@ export default function GrokComposer({
       showProblem("unsupported");
       return;
     }
+    if (!(await confirmVoiceInput()) || recognitionRef.current) return;
 
     const finish = () => {
       recognitionRef.current = null;
       setIsRecording(false);
+      setListening(false);
     };
     try {
       const recognition = new SpeechRecognitionCtor();
@@ -272,6 +281,7 @@ export default function GrokComposer({
         showProblem(event.error);
       };
       recognition.onend = finish;
+      setListening(true);
       recognition.start();
       recognitionRef.current = recognition;
       setIsRecording(true);
@@ -728,14 +738,14 @@ export default function GrokComposer({
           <button
             type="button"
             disabled={disabled}
-            onClick={handleVoiceInput}
+            onClick={() => void handleVoiceInput()}
             aria-label={isRecording ? "结束语音输入" : "语音输入"}
             className={`w-9 h-9 rounded-full border flex items-center justify-center transition-interactive focus-ring shrink-0 cursor-pointer ${
               isRecording
                 ? "bg-rose-500/15 border-rose-500/35 text-rose-500 animate-pulse"
                 : "bg-[var(--surface-panel,var(--bg-secondary))] border-transparent hover:border-[var(--border-hairline,var(--border-subtle))] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-[0.94] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[var(--surface-panel,var(--bg-secondary))] disabled:hover:border-transparent disabled:active:scale-100"
             }`}
-            title={isRecording ? "结束语音输入" : "语音输入"}
+            title={isRecording ? "结束语音输入" : "语音输入（部分浏览器会把录音发给浏览器厂商识别）"}
           >
             <svg
               className="w-4 h-4"
