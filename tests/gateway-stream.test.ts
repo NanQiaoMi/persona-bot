@@ -50,6 +50,10 @@ it('网关一时忙时重试一次；其他错误不重试', async () => {
   expect(spy).toHaveBeenCalledTimes(3);
 });
 
+it('引用标记的空壳不显示', () => {
+  expect(splitLiveBursts('别冻着\n\n[Cite: <Link ref="turn1search0"/>]\n\n[BURST] 几点出发？')).toEqual(['别冻着', '几点出发？']);
+});
+
 it('只剩星号的行不显示，正常的加粗和打码保留', () => {
   expect(splitLiveBursts('**<Badge>今年开园</Badge>**\n**<Map id="1"/>**\n**记得**多穿，别骂 s****')).toEqual(['**今年开园**\n\n**记得**多穿，别骂 s****']);
 });

@@ -379,6 +379,8 @@ export function splitLiveBursts(rawText: string): string[] {
     .replace(/[【】]+(?=[。！？!?~～\s]*$)/g, '');
 
   return stripMarkupTags(withoutTags)
+    // 引用标记去掉后剩下的空壳「[Cite: ]」
+    .replace(/\[\s*cite\s*[:：]\s*\]/gi, '')
     // 加粗的卡片标记去掉后会剩下只有星号的一行
     .replace(/^[ \t]*\*{2,}[ \t]*$/gm, '')
     // 模型偶尔写成「[ BURST ]」「【BURST】」，同样视为分条标记
