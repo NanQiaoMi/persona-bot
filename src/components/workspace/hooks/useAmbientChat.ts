@@ -1,3 +1,4 @@
+import { readNewMessage } from "@/lib/ui/read-aloud";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ConversationMessage } from "@/lib/storage/types";
 import type { ChatChannel } from "./useChatChannel";
@@ -73,6 +74,7 @@ export function useAmbientChat(
           setGroupTyping(null);
           pb.items.shift();
           appendGroupMessages(groupId, [next.msg]);
+          readNewMessage(next.msg, "");
           if (pb.items.length === 0) {
             ambientPlaybackRef.current = null;
             void loadGroups();

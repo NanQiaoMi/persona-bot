@@ -1,3 +1,4 @@
+import { readNewMessage, stopReading } from "@/lib/ui/read-aloud";
 import { useCallback, useRef, useState } from "react";
 import type { StreamNotice } from "../StreamNoticeBar";
 import { DATES_CHANGED } from "@/lib/ui/dates-changed";
@@ -83,6 +84,7 @@ export function useStreamRequest(
   }, [activeGroupIdRef, activeSlugRef]);
 
   const handleStopStreaming = () => {
+    stopReading();
     const target = { slug: activeSlugRef.current, groupId: activeGroupIdRef.current };
     const sessionId = streamSessionIdRef.current;
     streamAbortRef.current?.abort();
@@ -111,6 +113,7 @@ export function useStreamRequest(
     }
   ) => {
     const mySessionId = ++streamSessionIdRef.current;
+    stopReading();
     const requestSlug = activeSlugRef.current;
     const requestGroupId = activeGroupIdRef.current;
     const isCurrentSession = () =>
@@ -286,6 +289,7 @@ export function useStreamRequest(
               );
             } else if (payload.type === "message_part" && payload.message) {
               const partMsg = payload.message as ConversationMessage;
+              if (!committedIds.has(partMsg.id)) readNewMessage(partMsg, requestSlug);
               committedIds.add(partMsg.id);
               setMessages((prev) =>
                 prev.some((m) => m.id === partMsg.id) ? prev : [...prev, partMsg]
@@ -317,6 +321,7 @@ export function useStreamRequest(
 
       if (finalMessage && isCurrentSession()) {
         if (!committedIds.has(finalMessage.id)) {
+          readNewMessage(finalMessage, requestSlug);
           setMessages((prev) =>
             prev.some((m) => m.id === finalMessage!.id)
               ? prev
@@ -451,6 +456,7 @@ export function useStreamRequest(
                     ...prevMsgs,
                     resData.message as ConversationMessage,
                   ]);
+                  readNewMessage(resData.message as ConversationMessage, scheduledSlug);
                   void loadPersonaList();
                 }
               })

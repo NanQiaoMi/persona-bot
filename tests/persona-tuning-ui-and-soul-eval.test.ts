@@ -94,7 +94,6 @@ describe('PR 5 蒸馏源头结构化规范与离线 5 场景提取', () => {
       serperApiKey: '',
       defaultThinkMode: true,
       defaultDeepSearch: false,
-      autoVoicePlayback: false,
       theme: 'light',
     });
     vi.spyOn(storageRepo, 'getPersona').mockResolvedValue(null);

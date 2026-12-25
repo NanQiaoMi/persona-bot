@@ -21,6 +21,7 @@ import GrowthLogPanel from "./GrowthLogPanel";
 import MemoriesPanel from "./MemoriesPanel";
 import MomentsFeed from "./MomentsFeed";
 import PersonaTuningPanel from "./PersonaTuningPanel";
+import ReadAloudCard from "./ReadAloudCard";
 import { IntimacyStageTrack, PadEmotionQuadrant } from "./PersonaVisualCharts";
 import WorldAssetsPanel from "./WorldAssetsPanel";
 
@@ -495,6 +496,8 @@ function RightInspector({
                   onRefreshPersona={onRefreshPersona}
                   onReportGrowth={onReportGrowth}
                 />
+
+                <ReadAloudCard slug={persona.slug} personaName={persona.name} />
 
                 {/* 基础性格：创建时写的一句话，之后可以在这里慢慢改，每次聊天都会带上 */}
                 <div className="p-3.5 rounded-2xl bg-[var(--surface-card,var(--bg-composer))] border border-[var(--border-hairline,var(--border-subtle))] shadow-[var(--active-row-shadow)] space-y-2">

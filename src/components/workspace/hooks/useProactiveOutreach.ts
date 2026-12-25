@@ -1,3 +1,4 @@
+import { readNewMessage } from "@/lib/ui/read-aloud";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DATES_CHANGED } from "@/lib/ui/dates-changed";
 import { inQuietHours, notificationText } from "@/lib/proactive/background-notify";
@@ -128,6 +129,7 @@ export function useProactiveOutreach(
             activeSlugRef.current === targetSlug
           ) {
             setMessages((prev) => [...prev, data.message as ConversationMessage]);
+            if (!activeGroupIdRef.current) readNewMessage(data.message as ConversationMessage, targetSlug);
             void loadPersonaList();
             void notifyIfAway([{ slug: targetSlug, name: data.name || "TA", message: data.message }]);
           }
@@ -156,6 +158,7 @@ export function useProactiveOutreach(
     followupTimerRef,
     idleNudgeCountRef,
     activeSlugRef,
+    activeGroupIdRef,
     setMessages,
     notifyIfAway,
   ]);
@@ -229,7 +232,10 @@ export function useProactiveOutreach(
         return next;
       });
       void loadPersonaList();
-      if (openSlug && sent.some((s) => s.slug === openSlug)) show(openSlug);
+      const here = sent.filter((s) => s.slug === openSlug);
+      if (!openSlug || here.length === 0) return;
+      show(openSlug);
+      here.forEach((s) => readNewMessage(s.message, openSlug));
     };
     // 你不在时 TA 可能就在当前打开的单聊里发了消息：回来时补上并清掉未读
     const showMissed = () => {
