@@ -23,6 +23,7 @@ import {
   findMentionedMembers,
   recentlyActiveSlugs,
 } from '@/lib/group/director';
+import { buildGroupMemoryDirective, refreshGroupMemory } from '@/lib/group/group-memory';
 import { synthesizeGroupFallbackReply } from '@/lib/group/fallback';
 import {
   computeRealisticTypingDelayMs,
@@ -273,7 +274,8 @@ export async function executeGroupTurn(
   }
 
   const settings = await storageRepo.getSettings();
-  const canCallUpstream = resolveLlmConfig(settings, { model: req.modelId }).canCall;
+  const llm = resolveLlmConfig(settings, { model: req.modelId });
+  const canCallUpstream = llm.canCall;
 
   // 此刻谁醒着、谁在忙：睡着的人不主动回，忙的人少回
   // 刚被吵醒、最近 15 分钟内说过话的人算醒着，不会一会儿又被当成在睡
@@ -500,6 +502,7 @@ export async function executeGroupTurn(
   }
 
   await persist(group, newMessages);
+  void refreshGroupMemory(group.id, llm).catch(() => {});
   if (stopped()) throw new TurnStoppedError();
   const last = newMessages[newMessages.length - 1];
   onEvent?.({ type: 'done', message: last, messages: newMessages });
@@ -620,6 +623,7 @@ export async function generateMemberReply(params: {
         directive,
         buildGroupAntiEchoDirective({ peers }),
         roundImage ? '- 群主刚在群里发了一张图片（已附上）：先就图里的具体内容说点什么，别假装没看到。' : '',
+        buildGroupMemoryDirective(await storageRepo.getGroupMemory(group.id)),
         params.extraDirective || '',
       ]
         .filter(Boolean)

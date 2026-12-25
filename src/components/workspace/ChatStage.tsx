@@ -18,6 +18,7 @@ import BlobMascot, { getMascotConfigForPersona } from "./BlobMascot";
 import GrokComposer from "./GrokComposer";
 import { usePhotoAttachment } from "./hooks/usePhotoAttachment";
 import { GroupTypingRow } from "./GroupMessageRow";
+import GroupInfoPanel from "./GroupInfoPanel";
 import MediaLightbox from "./MediaLightbox";
 import ThoughtSearchTrace from "./ThoughtSearchTrace";
 import ChatMessageList, { type LightboxMedia } from "./ChatMessageList";
@@ -179,6 +180,7 @@ export default function ChatStage({
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [showGroupInfo, setShowGroupInfo] = useState(false);
   const [sharedToast, setSharedToast] = useState(false);
   const readingId = useReadingId();
   const [lightboxMedia, setLightboxMedia] = useState<LightboxMedia | null>(null);
@@ -523,19 +525,34 @@ export default function ChatStage({
                 <path d="M15 6l-6 6 6 6" />
               </svg>
             </button>
-            <span className="text-[13px] font-semibold tracking-[-0.015em] text-[var(--text-primary)] truncate">
-              {activeGroup.name}
-            </span>
-            <span aria-hidden="true" className="w-px h-3 bg-[var(--border-hairline)] shrink-0" />
-            <span className="type-mono-num text-[11px] font-medium tracking-[-0.005em] text-[var(--text-muted)] shrink-0">
-              {streaming ? (
-                <span className="animate-text-shimmer">
-                  {streaming.statusText || "群里有人在输入..."}
-                </span>
-              ) : (
-                `${activeGroup.memberSlugs.length + 1} 人`
-              )}
-            </span>
+            <button
+              type="button"
+              onClick={() => setShowGroupInfo(true)}
+              title="群资料：成员和群里记得的事"
+              className="min-w-0 h-full inline-flex items-center gap-2 rounded-full focus-ring cursor-pointer"
+            >
+              <span className="text-[13px] font-semibold tracking-[-0.015em] text-[var(--text-primary)] truncate">
+                {activeGroup.name}
+              </span>
+              <span aria-hidden="true" className="w-px h-3 bg-[var(--border-hairline)] shrink-0" />
+              <span className="type-mono-num text-[11px] font-medium tracking-[-0.005em] text-[var(--text-muted)] shrink-0">
+                {streaming ? (
+                  <span className="animate-text-shimmer">
+                    {streaming.statusText || "群里有人在输入..."}
+                  </span>
+                ) : (
+                  `${activeGroup.memberSlugs.length + 1} 人`
+                )}
+              </span>
+            </button>
+            {showGroupInfo && (
+              <GroupInfoPanel
+                key={activeGroup.id}
+                group={activeGroup}
+                members={groupMembers}
+                onClose={() => setShowGroupInfo(false)}
+              />
+            )}
           </div>
         ) : (
         <button

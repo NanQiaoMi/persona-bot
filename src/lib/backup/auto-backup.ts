@@ -92,7 +92,10 @@ async function setAsideDamagedFiles(): Promise<void> {
     await storageRepo.getDates(slug);
     await storageRepo.getMemoryState(slug);
   }
-  for (const { id } of await storageRepo.listGroups()) await storageRepo.getGroupConversation(id);
+  for (const { id } of await storageRepo.listGroups()) {
+    await storageRepo.getGroupConversation(id);
+    await storageRepo.getGroupMemory(id);
+  }
 }
 
 async function rotate(nowMs: number): Promise<void> {

@@ -34,6 +34,7 @@ import {
 } from '@/lib/persona/spec';
 import {
   ConversationMemoryState,
+  GroupMemoryState,
   ConversationMessage,
   CorrectionItem,
   DailyLifeState,
@@ -1890,6 +1891,25 @@ export class UnifiedStorageRepository {
     });
   }
 
+  async getGroupMemory(id: string): Promise<GroupMemoryState> {
+    const parsed = await readJsonSafe<GroupMemoryState>(path.join(this.getGroupDir(id), 'memory-state.json'), {});
+    return isRecord(parsed) ? parsed : {};
+  }
+
+  async updateGroupMemory(
+    id: string,
+    mutator: (current: GroupMemoryState) => GroupMemoryState | Promise<GroupMemoryState>
+  ): Promise<GroupMemoryState> {
+    // 和删群同一把锁：后台整理完时群已经删了，就不要再把目录建回来
+    return this.withLock(`group:${sanitizeSlug(id)}`, async () => {
+      const current = await this.getGroupMemory(id);
+      const next = await mutator(current);
+      if (next === current || !(await this.readGroupFile(id))) return next;
+      await writeFileAtomic(path.join(this.getGroupDir(id), 'memory-state.json'), JSON.stringify(next, null, 2), 'utf-8');
+      return next;
+    });
+  }
+
   async getGroupConversation(id: string, limit = 100): Promise<ConversationMessage[]> {
     const messages = await readJsonSafe<ConversationMessage[]>(
       path.join(this.getGroupDir(id), 'conversations.json'),
@@ -1915,8 +1935,10 @@ export class UnifiedStorageRepository {
   /** 清空群聊：记录移进回收区保留 7 天，返回回收编号 */
   async clearGroupConversation(id: string): Promise<string | null> {
     return this.withLock(`group-conv:${sanitizeSlug(id)}`, async () => {
-      const clearedId = await moveToCleared(this.getGroupDir(id), await this.getGroupConversation(id, 0));
+      const { summary } = await this.getGroupMemory(id);
+      const clearedId = await moveToCleared(this.getGroupDir(id), await this.getGroupConversation(id, 0), { summary });
       await this.writeGroupConversationFile(id, []);
+      await this.updateGroupMemory(id, (state) => (state.summary ? { ...state, summary: undefined } : state));
       return clearedId;
     });
   }
@@ -1927,6 +1949,14 @@ export class UnifiedStorageRepository {
       const restored = await restoreCleared(this.getGroupDir(id), clearedId, recent);
       if (!restored) return false;
       await this.writeGroupConversationFile(id, restored.messages.slice(-RECENT_GROUP_LIMIT));
+      const old = isRecord(restored.extra) ? (restored.extra as GroupMemoryState).summary : undefined;
+      if (old) {
+        // 清空之后又记下的接在后面
+        await this.updateGroupMemory(id, ({ summary: cur, ...state }) => ({
+          ...state,
+          summary: { ...(cur ?? old), text: [old.text, cur?.text].filter(Boolean).join('\n') },
+        }));
+      }
       return true;
     });
   }
