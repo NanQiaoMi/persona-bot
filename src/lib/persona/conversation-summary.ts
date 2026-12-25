@@ -4,6 +4,7 @@
  * - 每新增 SUMMARY_REFRESH_EVERY 条「滑出窗口」的消息才更新一次，避免每轮都多一次模型调用
  * - 有模型时让模型写摘要；没有模型或调用失败时用规则抽取对方说过的关键句兜底
  */
+import { photoText } from '@/lib/chat/photo-text';
 import { chatCompletion, LlmConfig } from '@/lib/llm/client';
 import type { ConversationMessage } from '@/lib/storage/types';
 
@@ -62,7 +63,7 @@ export function buildExtractiveSummary(
 
   for (const m of newMessages) {
     if (m.role !== 'user') continue;
-    const content = (m.content || '').trim();
+    const content = (photoText(m) || '').trim();
     if (content.length < 6) continue;
     if (/^(哈+|嗯+|好的?|ok|行吧?|晚安|早安?|在吗|你好)[!！。.~～]*$/i.test(content)) continue;
     lines.push(`- 对方说过：${clip(content, 48)}`);
@@ -76,7 +77,7 @@ export function buildExtractiveSummary(
 function renderTranscript(messages: ConversationMessage[], personaName: string): string {
   return messages
     .filter((m) => (m.content || '').trim())
-    .map((m) => `${m.role === 'user' ? '对方' : personaName}：${clip(m.content, 160)}`)
+    .map((m) => `${m.role === 'user' ? '对方' : personaName}：${clip(photoText(m), 160)}`)
     .join('\n');
 }
 

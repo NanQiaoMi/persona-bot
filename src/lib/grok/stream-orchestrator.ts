@@ -78,6 +78,7 @@ import {
 } from '@/lib/llm/upstream-error';
 import { buildLlmHeaders,
   messagesText, resolveLlmConfig, type ChatMessageContentPart } from '@/lib/llm/client';
+import { photoText } from '@/lib/chat/photo-text';
 import { withQuoteContext } from '@/lib/chat/quote';
 import { EditNotAppliedError, findEditedMessage, type EditTarget } from '@/lib/chat/edit-turn';
 import { PromptAssembler } from '@/lib/prompt-assembler';
@@ -103,6 +104,8 @@ export interface ChatTurnRequest {
     timestamp?: string;
     /** 你引用了哪一句 */
     quote?: MessageQuote;
+    /** 照片拍了什么；由服务端从存下的记录里补上 */
+    photoNote?: string;
   }>;
   mode?: PersonaMode;
   thinkMode?: boolean;
@@ -882,7 +885,8 @@ export function mergeStreamDelta(current: string, delta: string): string {
 
 /**
  * 把对话整理成上游格式：最近一条带图片的用户消息以「文字 + 图片」多模态形式发送，
- * 模型才能真正看到图（之前只告诉模型「对方发了张图」，模型看不到内容）。只带一张，控制开销。
+ * 模型才能真正看到图（之前只告诉模型「对方发了张图」，模型看不到内容）。只带一张，控制开销；
+ * 更早的照片用存下的那句描述代替。
  */
 export async function buildUpstreamMessages(
   messages: ChatTurnRequest['messages']
@@ -905,7 +909,7 @@ export async function buildUpstreamMessages(
         ],
       };
     }
-    return { role: m.role, content: withQuoteContext(m) };
+    return { role: m.role, content: withQuoteContext({ ...m, content: photoText(m) }) };
   });
 }
 
@@ -1173,7 +1177,13 @@ export async function executeGrokChatTurn(
   // 单聊：上下文只认这个角色自己存下的聊天记录（群聊传的是群聊记录且不落盘，不做过滤）
   if (!req.skipPersistence) {
     const storedForScope = await storageRepo.getConversation(channelPersona.slug, 200);
-    req = { ...req, messages: scopeHistoryToChannel(req.messages, storedForScope) };
+    const notes = new Map(storedForScope.map((m) => [m.imageUrl, m.photoNote]));
+    req = {
+      ...req,
+      messages: scopeHistoryToChannel(req.messages, storedForScope).map((m) =>
+        m.imageUrl ? { ...m, photoNote: notes.get(m.imageUrl) } : m
+      ),
+    };
   }
   const mentionedResponder =
     req.mentionedSlug && req.mentionedSlug !== channelPersona.slug
@@ -1283,6 +1293,7 @@ export async function executeGrokChatTurn(
           imageUrl: original.imageUrl,
           quote: original.quote,
           ...(original.favoritedAt ? { favoritedAt: original.favoritedAt } : {}),
+          ...(original.photoNote === undefined ? {} : { photoNote: original.photoNote }),
         },
         commitDates: async () => announce(await capture(false)),
       };

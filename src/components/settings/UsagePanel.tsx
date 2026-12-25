@@ -139,8 +139,8 @@ export default function UsagePanel({
       <div className={`${cardClass} space-y-3`}>
         <div className="font-medium text-[var(--text-primary)]">后台自动调用</div>
         {BACKGROUND_TASKS.map(({ key, label, off }) => {
-          const value = limits[key];
-          const patch = (next: Partial<typeof value>) => onChange({ ...limits, [key]: { ...value, ...next } });
+          const value = limits[key] ?? DEFAULT_BACKGROUND_LIMITS[key];
+          const patch = (next: Partial<typeof value>) => onChange({ ...DEFAULT_BACKGROUND_LIMITS, ...limits, [key]: { ...value, ...next } });
           return (
             <div key={key} className="flex items-center justify-between gap-3">
               <label className="flex min-w-0 cursor-pointer items-start gap-2">

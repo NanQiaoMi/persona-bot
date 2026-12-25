@@ -272,6 +272,8 @@ export interface ConversationMessage {
   proactive?: 'tick' | 'catchup' | 'reminder';
   /** 你收藏这条消息的时间；存在消息自己身上，清空、恢复、归档和备份都跟着走 */
   favoritedAt?: string;
+  /** 你发的照片拍了什么，一句话；空字符串表示你删掉了，不再自动写 */
+  photoNote?: string;
 }
 
 export interface MessageQuote {

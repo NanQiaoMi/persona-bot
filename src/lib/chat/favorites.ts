@@ -1,8 +1,9 @@
+import { editStoredMessage, type ChatTarget } from '@/lib/chat/edit-message';
 import { historyHit, type HistoryHit } from '@/lib/chat/history-query';
 import { storageRepo } from '@/lib/storage/repository';
 import type { ConversationMessage } from '@/lib/storage/types';
 
-export type FavoriteTarget = { slug: string } | { groupId: string };
+export type FavoriteTarget = ChatTarget;
 
 export interface FavoriteItem extends HistoryHit {
   target: FavoriteTarget;
@@ -20,27 +21,10 @@ export async function setFavorite(
   ref: { id: string; at?: string },
   on: boolean
 ): Promise<ConversationMessage | null> {
-  const isGroup = 'groupId' in target;
-  const exists = isGroup ? await storageRepo.getGroup(target.groupId) : await storageRepo.getPersona(target.slug);
-  if (!exists) return null;
-  const find = (id: string) =>
-    isGroup ? storageRepo.findGroupMessage(target.groupId, id) : storageRepo.findConversationMessage(target.slug, id);
-  let id = (await find(ref.id))?.id;
-  if (!id && ref.at) {
-    // 你刚发出的那句，页面上的 id 与存下的不同：按时间对，只认你自己说的话
-    const all = isGroup
-      ? await storageRepo.getFullGroupConversation(target.groupId)
-      : await storageRepo.getFullConversation(target.slug);
-    id = all.findLast((m) => m.role === 'user' && m.timestamp === ref.at)?.id;
-  }
-  if (!id) return null;
-  const mutate = (m: ConversationMessage): ConversationMessage => {
+  return editStoredMessage(target, ref, (m) => {
     const { favoritedAt, ...rest } = m;
     return on ? { ...rest, favoritedAt: favoritedAt ?? new Date().toISOString() } : rest;
-  };
-  return isGroup
-    ? storageRepo.updateGroupMessage(target.groupId, id, mutate)
-    : storageRepo.updateConversationMessage(target.slug, id, mutate);
+  });
 }
 
 export async function listFavorites(): Promise<FavoriteItem[]> {
