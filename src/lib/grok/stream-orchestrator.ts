@@ -82,6 +82,7 @@ import { buildLlmHeaders,
 import { photoText } from '@/lib/chat/photo-text';
 import { withQuoteContext } from '@/lib/chat/quote';
 import { EditNotAppliedError, findEditedMessage, type EditTarget } from '@/lib/chat/edit-turn';
+import { SELF_SEARCH_TONE_PROMPT } from '@/lib/persona/prompts';
 import { PromptAssembler } from '@/lib/prompt-assembler';
 import { storageRepo } from '@/lib/storage/repository';
 import {
@@ -338,6 +339,32 @@ export function extractLeadingMarkupLabel(text: string): { label: string; rest: 
   return { label, rest: text.slice(m[0].length) };
 }
 
+/** 地名、店名这类实体：名字写在 value 里，去掉标记时要留下 */
+const ENTITY_TAG = /<entity\s(?:[^<>]*\s)?value=("|')([^"'<>]*)\1[^<>]*\/>/gi;
+
+/** 一整行都是卡片（地图、图片组、链接），显示时会整行消失 */
+const CARD_ONLY_LINE = /^\s*(?:<[a-z][a-z0-9-]*(?:\s[^<>]*)?\/>\s*)+$/i;
+/** 小标题：以冒号结尾的短句、被标记包住的短文字、### 或整行加粗 */
+const CARD_HEADING = /^\s*(?:[^<>\n。！？!?]{1,16}[：:]|<([a-z][a-z0-9-]*)(?:\s[^<>]*)?>[^<>]{1,16}<\/\1>|#{1,6}\s+[^<>\n]{1,16}|\*\*[^<>*\n]{1,16}\*\*)\s*$/i;
+/** 小标题和卡片写在同一行，如「攻略参考：<Link …/>」 */
+const HEADING_WITH_CARD = /^\s*[^<>\n。！？!?]{1,16}[：:]\s*(?:<[a-z][a-z0-9-]*(?:\s[^<>]*)?\/>\s*)+$/i;
+
+/** 卡片显示不出来，连同只为它写的小标题一起去掉，免得剩下「推荐地点」这样的空标题 */
+export function dropCardHeadings(text: string): string {
+  const kept: string[] = [];
+  for (const line of text.split('\n')) {
+    if (HEADING_WITH_CARD.test(line)) continue;
+    if (CARD_ONLY_LINE.test(line)) {
+      let i = kept.length - 1;
+      while (i >= 0 && !kept[i].trim()) i -= 1;
+      if (i >= 0 && CARD_HEADING.test(kept[i])) kept.length = i;
+      continue;
+    }
+    kept.push(line);
+  }
+  return kept.join('\n');
+}
+
 /** 去掉模型夹带的界面标记：开头的状态行整行去掉，其余标签只去标签、保留文字 */
 export function stripMarkupTags(text: string): string {
   if (LEADING_LABEL_PENDING.test(text)) return '';
@@ -378,7 +405,7 @@ export function splitLiveBursts(rawText: string): string[] {
     .replace(/】\s*【(?!\s*BURST)/g, '')
     .replace(/[【】]+(?=[。！？!?~～\s]*$)/g, '');
 
-  return stripMarkupTags(withoutTags)
+  return stripMarkupTags(dropCardHeadings(withoutTags.replace(ENTITY_TAG, '$2')))
     // 引用标记去掉后剩下的空壳「[Cite: ]」
     .replace(/\[\s*cite\s*[:：]\s*\]/gi, '')
     // 加粗的卡片标记去掉后会剩下只有星号的一行
@@ -882,9 +909,8 @@ export function mergeStreamDelta(current: string, delta: string): string {
   const MIN_HEAD = 12;
   // 快照的开头可能多出或少了空行、心情标记，跳过这些再比
   const lead = (text: string) => text.match(LEADING_TAGS)?.[0] ?? '';
-  const compact = (text: string) => text.slice(lead(text).length).replace(/\s+/g, '');
-  const had = compact(current);
-  const got = compact(delta);
+  const had = compactBody(current);
+  const got = compactBody(delta);
   if (Math.min(had.length, got.length) >= MIN_HEAD && got.startsWith(had.slice(0, MIN_HEAD))) {
     if (had.startsWith(got)) return current;
     if (got.length >= had.length * 0.4) return lead(delta).trim() ? delta : lead(current) + delta.trimStart();
@@ -901,6 +927,40 @@ export function mergeStreamDelta(current: string, delta: string): string {
     }
   }
   return current + delta;
+}
+
+/** 去掉开头的标记和所有空白，只比较正文 */
+const compactBody = (text: string) => text.slice(text.match(LEADING_TAGS)?.[0].length ?? 0).replace(/\s+/g, '');
+
+/**
+ * 逐段拼接一条流。单看长度分不清「整段重发」和「又说了一遍开头」，所以记住见过的开头：
+ * 同一个开头的整段第二次出现，就认定网关在重发，之后每次都以最新的整段为准，前面拼错的也随之纠正。
+ */
+export function createStreamMerger(): (delta: string) => string {
+  const KEY = 12;
+  let text = '';
+  /** 这条流最开头的几个字（取自前两段） */
+  let head = '';
+  let headParts = 0;
+  let key = '';
+  let hits = 0;
+  return (delta) => {
+    const got = compactBody(delta);
+    if (headParts >= 2 && got.length >= KEY && got.startsWith(head)) {
+      hits = got.slice(0, KEY) === key ? hits + 1 : 1;
+      key = got.slice(0, KEY);
+      if (hits >= 2) {
+        const lead = (t: string) => t.match(LEADING_TAGS)?.[0] ?? '';
+        text = lead(delta).trim() ? delta : lead(text) + delta.trimStart();
+        return text;
+      }
+    } else if (headParts < 2 && got) {
+      head = (got.startsWith(head) ? got : head + got).slice(0, KEY);
+      headParts += 1;
+    }
+    text = mergeStreamDelta(text, delta);
+    return text;
+  };
 }
 
 /**
@@ -1034,6 +1094,7 @@ async function fetchBufferedUpstreamLLM(
   const decoder = new TextDecoder();
   let buffer = '';
   let rawContent = '';
+  const mergeDelta = createStreamMerger();
   let nativeReasoning = '';
   let thoughtStart = Date.now();
   let thoughtEnd = 0;
@@ -1084,7 +1145,7 @@ async function fetchBufferedUpstreamLLM(
           }
 
           if (typeof delta.content === 'string' && delta.content) {
-            rawContent = mergeStreamDelta(rawContent, delta.content);
+            rawContent = mergeDelta(delta.content);
             onContent?.(rawContent);
             if (rawContent.includes('</thought>') && !thoughtEnd) {
               thoughtEnd = Date.now();
@@ -1543,6 +1604,7 @@ export async function executeGrokChatTurn(
     worldDirective,
     repetitionDirective,
     req.extraSystemPrompt || '',
+    persona.isMaster ? '' : SELF_SEARCH_TONE_PROMPT,
   ]
     .filter((part) => part && part.trim())
     .join('\n\n');

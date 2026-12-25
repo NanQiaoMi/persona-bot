@@ -265,6 +265,20 @@ async function run() {
       },
     },
     {
+      id: 'web',
+      title: '模型自己联网时的口气',
+      run: async ({ slug, check, note }) => {
+        const chat = await say(slug, '周末想去哈尔滨看冰雕，你觉得怎么样');
+        note(`随口一问（${chat.length} 字）：${chat}`);
+        check('随口一问不写成攻略（不超过 180 字）', chat.length <= 180);
+        check('没有空标题和标记', !/[<>]|^[^\n。！？]{1,16}[：:]$|攻略参考|推荐地点/m.test(chat));
+        const plan = await say(slug, '那你帮我详细排一下两天的行程，具体去哪、几点去都告诉我');
+        note(`明确要行程（${plan.length} 字）：${plan}`);
+        check('时间后面没有丢掉地名', !/[｜|—-]\s*\**\s*$/m.test(plan.replace(/^-+$/gm, '')));
+        check('明确要行程时说得更细', plan.length > chat.length && /点|:\d\d/.test(plan));
+      },
+    },
+    {
       id: 'photo',
       title: '看照片并记住',
       run: async ({ slug, check, note }) => {
