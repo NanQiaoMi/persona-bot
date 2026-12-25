@@ -26,6 +26,7 @@ import {
   QUICK_REACTIONS,
   type AmbientMode as LineMode,
 } from '@/lib/group/ambient-lines';
+import { refreshGroupMemory } from '@/lib/group/group-memory';
 import { generateMemberReply, GroupNotFoundError } from '@/lib/group/group-orchestrator';
 import { resolveLlmConfig } from '@/lib/llm/client';
 import { storageRepo } from '@/lib/storage/repository';
@@ -174,7 +175,8 @@ export async function executeAmbientScene(params: {
   }
 
   const settings = await storageRepo.getSettings();
-  const canCallUpstream = resolveLlmConfig(settings, { model: params.modelId }).canCall;
+  const llm = resolveLlmConfig(settings, { model: params.modelId });
+  const canCallUpstream = llm.canCall;
   const bySlug = new Map(members.map((m, i) => [m.slug, { persona: m, meta: botMeta(m, i) }]));
   const produced: ConversationMessage[] = [];
   const playbackDelays: number[] = [];
@@ -319,6 +321,7 @@ export async function executeAmbientScene(params: {
       lastMessage: `${last.systemTip ? '' : `${last.fromBot?.name || ''}：`}${messagePreviewText(last)}`.slice(0, 60),
       ambientLog: appendAmbientLog(group.ambientLog, now),
     });
+    void refreshGroupMemory(group.id, llm).catch(() => {});
   }
   return { ok: produced.length > 0, reason: decision.reason, messages: produced, playbackDelays };
 }

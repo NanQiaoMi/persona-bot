@@ -446,6 +446,9 @@ export interface ConversationMemoryState {
   pendingTopics?: import('@/lib/persona/pending-topics').PendingTopic[];
 }
 
+/** 一个群的长期记忆，只在这个群里用 */
+export type GroupMemoryState = Pick<ConversationMemoryState, 'summary'>;
+
 /** 世界设定：角色生活里反复出现的地点、物品、宠物、人物（自动从聊天/朋友圈/照片里归纳） */
 export type WorldEntryKind = 'place' | 'object' | 'pet' | 'person';
 /** candidate：待你确认；confirmed：已收录（会用于聊天与拍照）；dismissed：你忽略过，不再提示 */

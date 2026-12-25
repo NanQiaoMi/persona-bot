@@ -1384,7 +1384,8 @@ export async function executeGrokChatTurn(
   );
   // 长记忆与防重复：只在角色自己的频道里用（@ 唤起的角色不带别人频道的记忆）
   const ownsChannel = persona.slug === channelPersona.slug;
-  const memoryDirectives = ownsChannel
+  // 群里也不带：摘要和待关心的事都是你们私下聊的，不能当着别人说出来
+  const memoryDirectives = ownsChannel && !req.skipPersistence
     ? buildConversationMemoryDirectives(await storageRepo.getMemoryState(channelPersona.slug))
     : '';
   // 世界设定：TA 生活里已收录的地点 / 宠物 / 物品 / 人物，说到时保持一致（群聊里也带上）
