@@ -2,6 +2,7 @@
  * 往事检索：你提到以前的事时，从这个角色自己的完整聊天记录里找出相关的几段原话，带日期交给模型。
  * 纯本机关键词匹配，不调用模型。最近几条本来就会发给模型，不重复查。
  */
+import { photoText } from '@/lib/chat/photo-text';
 import { SYNONYM_CLUSTERS } from '@/lib/persona/memory-retrieval';
 import type { ConversationMessage } from '@/lib/storage/types';
 
@@ -30,6 +31,34 @@ const NOISE = new RegExp(
   'g'
 );
 
+/** 话里说到照片；是不是在找以前那张，还要看有没有「上次」「那张」 */
+const PHOTO_WORD = /照片|图片|相片|[张幅]|[拍发]过?(给你)?的图/;
+const THAT_PHOTO = /那[张幅]/;
+/** 找照片时这些字不说明拍了什么 */
+const PHOTO_NOISE = /照片|图片|相片|那?[张幅]|里面?|上面|[图拍发看吧嘿诶]/g;
+
+/** 按那句描述找照片：你说到的字在描述里出现得越多、越少见越靠前。没说拍了什么就给最近几张 */
+function findPhotos(pool: ConversationMessage[], query: string): Array<{ idx: number; score: number }> {
+  const photos = pool.flatMap((m, idx) => (m.imageUrl && m.photoNote ? [{ idx, text: photoText(m).toLowerCase() }] : []));
+  if (photos.length === 0) return [];
+  const words = query.toLowerCase().replace(PHOTO_NOISE, ' ').replace(NOISE, ' ').match(/[一-鿿]+|[a-z0-9]+/g) ?? [];
+  const terms = new Set<string>();
+  let size = 0;
+  for (const w of words) {
+    if (/^[a-z0-9]/.test(w)) terms.add(w);
+    else for (let i = 0; i < w.length; i += 1) for (const n of [1, 2]) if (i + n <= w.length) terms.add(w.slice(i, i + n));
+    size += /^[a-z0-9]/.test(w) ? 1 : w.length;
+  }
+  if (size === 0) return photos.map(({ idx }) => ({ idx, score: 1 }));
+  const df = new Map([...terms].map((t) => [t, photos.filter((p) => p.text.includes(t)).length]));
+  return photos.flatMap(({ idx, text }) => {
+    const hit = [...terms].filter((t) => text.includes(t));
+    const covered = hit.filter((t) => t.length === 1 || /^[a-z0-9]/.test(t)).length / size;
+    if (covered < 0.3) return [];
+    return [{ idx, score: hit.reduce((n, t) => n + t.length * Math.log(1 + photos.length / df.get(t)!), 0) }];
+  });
+}
+
 export interface RecallEpisode {
   messages: ConversationMessage[];
   score: number;
@@ -37,7 +66,7 @@ export interface RecallEpisode {
 
 /** 值不值得去翻完整记录：没在问以前、也没说出什么具体内容（「在干嘛」）时不必读盘 */
 export function worthRecalling(query: string, quotedId?: string): boolean {
-  return Boolean(quotedId) || CUE.test(query) || queryTerms(query).length >= 3;
+  return Boolean(quotedId) || CUE.test(query) || THAT_PHOTO.test(query) || queryTerms(query).length >= 3;
 }
 
 export interface RecallResult {
@@ -109,7 +138,10 @@ export function recallEpisodes(
   options: { skipLast: number; now?: Date; quotedId?: string }
 ): RecallResult {
   const now = options.now ?? new Date();
-  const pool = all.slice(0, Math.max(0, all.length - options.skipLast));
+  // 照片按「描述 + 你当时说的话」来找，也这样写给模型
+  const pool = all
+    .slice(0, Math.max(0, all.length - options.skipLast))
+    .map((m) => (m.photoNote ? { ...m, content: photoText(m) } : m));
   const asked = CUE.test(query);
   const quotedIdx = options.quotedId ? pool.findIndex((m) => m.id === options.quotedId) : -1;
   const picked: Array<{ idx: number; score: number }> = [];
@@ -118,7 +150,14 @@ export function recallEpisodes(
 
   const range = mentionedRange(query, now);
   const { terms, length } = queryTerms(query);
-  if (pool.length > 0 && terms.length > 0) {
+  const photos = THAT_PHOTO.test(query) || (asked && PHOTO_WORD.test(query)) ? findPhotos(pool, query) : [];
+  if (photos.length > 0) {
+    // 问的是照片就只给照片，不拿提到同一个词的闲聊凑数
+    for (const p of photos) {
+      const at = Date.parse(pool[p.idx].timestamp);
+      picked.push({ ...p, score: p.score * (range && at >= range.from && at < range.to ? 3 : 1) });
+    }
+  } else if (pool.length > 0 && terms.length > 0) {
     const texts = pool.map((m) => (m.content || '').toLowerCase());
     const hits = terms.map((t) => {
       const list: number[] = [];

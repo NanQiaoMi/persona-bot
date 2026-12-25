@@ -149,7 +149,7 @@ export async function purgeOldUsage(now = new Date()): Promise<number> {
 }
 
 /** 正在进行、可能还没写进日志的后台任务，防止几个角色同时开始时超出上限 */
-const running: Record<BackgroundTask, number> = { moments: 0, world: 0, memory: 0 };
+const running: Record<BackgroundTask, number> = { moments: 0, world: 0, memory: 0, photoNote: 0 };
 
 /** 后台任务调用模型前先过这里：被关掉或今天次数用完时不执行，返回 undefined */
 export async function runInBackground<T>(

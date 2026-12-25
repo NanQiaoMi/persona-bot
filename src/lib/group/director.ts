@@ -322,7 +322,7 @@ export function buildGroupTranscriptForSpeaker(
     const role: 'user' | 'assistant' = isSelf ? 'assistant' : 'user';
     const speaker = msg.role === 'user' ? userName : msg.fromBot?.name || '群友';
     // 图片在文字里标出来（最近一张会以真实图片一起发给模型）
-    const withImage = msg.imageUrl ? `[发了一张图片] ${text === '[图片]' ? '' : text}`.trim() : text;
+    const withImage = msg.imageUrl ? `[发了一张图片${msg.photoNote ? `：${msg.photoNote}` : ''}] ${text === '[图片]' ? '' : text}`.trim() : text;
     const spoken = msg.role === 'user' ? withQuoteContext({ content: withImage, quote: msg.quote }) : withImage;
     const content = isSelf ? withImage : `${speaker}：${spoken}`;
     const prev = turns[turns.length - 1];

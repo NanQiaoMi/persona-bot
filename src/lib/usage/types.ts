@@ -7,6 +7,7 @@ export const USAGE_PURPOSES = {
   proactive: '主动消息',
   summary: '聊天摘要',
   memory: '记忆整理',
+  photoNote: '记住照片',
   moments: '朋友圈',
   world: '世界设定与场景',
   distill: '蒸馏与补充记录',
@@ -53,6 +54,7 @@ export const BACKGROUND_TASKS = [
   { key: 'moments', label: '自动发朋友圈', off: '关掉后 TA 不再自己发动态，你手动让 TA 发仍然可以' },
   { key: 'world', label: '归纳世界设定', off: '关掉后只用本机规则归纳，认得少一些' },
   { key: 'memory', label: '定期整理记忆', off: '关掉后只用本机规则整理，学得慢一些' },
+  { key: 'photoNote', label: '记住你发的照片', off: '关掉后 TA 只在你刚发时看得到照片，过后不记得拍了什么' },
 ] as const satisfies ReadonlyArray<{ key: UsagePurpose; label: string; off: string }>;
 export type BackgroundTask = (typeof BACKGROUND_TASKS)[number]['key'];
 
@@ -68,14 +70,15 @@ export const DEFAULT_BACKGROUND_LIMITS: BackgroundLimits = {
   moments: { enabled: true, dailyMax: 0 },
   world: { enabled: true, dailyMax: 0 },
   memory: { enabled: true, dailyMax: 0 },
+  photoNote: { enabled: true, dailyMax: 0 },
 };
 
-/** 完整且合法才返回；用于保存与恢复设置 */
+/** 合法才返回；用于保存与恢复设置。以前存下的设置里没有的任务按默认 */
 export function parseBackgroundLimits(value: unknown): BackgroundLimits | null {
   if (!value || typeof value !== 'object') return null;
   const out = {} as BackgroundLimits;
   for (const { key } of BACKGROUND_TASKS) {
-    const v = (value as Record<string, Partial<BackgroundLimit> | undefined>)[key];
+    const v = (value as Record<string, Partial<BackgroundLimit> | undefined>)[key] ?? DEFAULT_BACKGROUND_LIMITS[key];
     if (typeof v?.enabled !== 'boolean') return null;
     if (!Number.isInteger(v.dailyMax) || v.dailyMax! < 0 || v.dailyMax! > 1000) return null;
     out[key] = { enabled: v.enabled, dailyMax: v.dailyMax! };

@@ -13,6 +13,7 @@ import {
   readJsonWithLimit,
 } from '@/lib/http/body-limit';
 import { externalizePhotos } from '@/lib/media/user-photo';
+import { rememberPhotos } from '@/lib/media/photo-note';
 import { enqueueNewMediaCards } from '@/lib/media/media-jobs';
 import { parseQuote } from '@/lib/chat/quote';
 import { EditNotAppliedError, type EditTarget } from '@/lib/chat/edit-turn';
@@ -444,6 +445,11 @@ export async function POST(request: Request) {
             groupId: isGroupTurn ? groupId : undefined,
             messages: Array.from(collectedMessages.values()),
           }).catch(() => {});
+          // 回复之后再记下你这轮发的照片拍了什么，不拖慢回复
+          const photos = trailingUserTurns(normalizedMessages).flatMap((m) => m.imageUrl ?? []);
+          if (photos.length > 0 && !kickoff) {
+            void rememberPhotos(isGroupTurn ? { groupId } : { slug }, photos, modelId).catch(() => {});
+          }
           try {
             controller.close();
           } catch {

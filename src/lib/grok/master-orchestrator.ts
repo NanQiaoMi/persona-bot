@@ -95,6 +95,7 @@ export async function executeMasterBotTurn(
                 imageUrl: original.imageUrl,
                 quote: original.quote,
                 ...(original.favoritedAt ? { favoritedAt: original.favoritedAt } : {}),
+                ...(original.photoNote === undefined ? {} : { photoNote: original.photoNote }),
               },
               reply,
             ]

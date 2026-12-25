@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useRef, useState } from "react";
+import { PHOTO_NOTE_LIMIT } from "@/lib/chat/photo-text";
 import { messagePreviewText } from "@/lib/chat/preview";
 import { searchTerms, speakerName, type HistoryHit, type HistoryPage } from "@/lib/chat/history-query";
 import { thumbUrl } from "@/lib/media/thumb-url";
@@ -73,6 +74,69 @@ function Highlight({ text, terms }: { text: string; terms: string[] }) {
   );
 }
 
+/** 你发的照片下面那句描述：TA 过后靠它想起拍了什么。可以改，清空就是删除 */
+function PhotoNote({ note, onSave }: { note: string; onSave: (note: string) => Promise<boolean> }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const save = async (text: string) => {
+    setSaving(true);
+    if (await onSave(text)) setDraft(null);
+    setSaving(false);
+  };
+
+  if (draft === null) {
+    return (
+      <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--text-muted)] break-words">
+        {note ? `照片描述：${note}` : "还没有照片描述，TA 过后可能不记得拍了什么"}{" "}
+        <button
+          type="button"
+          onClick={() => setDraft(note)}
+          className="px-1 py-1 text-[var(--accent-teal)] hover:underline focus-ring rounded cursor-pointer"
+        >
+          {note ? "修改" : "写一句"}
+        </button>
+      </p>
+    );
+  }
+  return (
+    <form
+      className="mt-1.5 flex flex-wrap items-center gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save(draft);
+      }}
+    >
+      <input
+        autoFocus
+        value={draft}
+        maxLength={PHOTO_NOTE_LIMIT}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          // 只收起输入框，不关掉整个聊天记录
+          e.preventDefault();
+          e.stopPropagation();
+          setDraft(null);
+        }}
+        aria-label="照片描述"
+        placeholder="这张照片拍了什么"
+        className="h-9 min-w-0 flex-1 basis-52 rounded-full border border-[var(--border-hairline)] bg-[var(--surface-panel,var(--bg-secondary))] px-4 text-[16px] sm:text-[13px] placeholder:text-[var(--text-muted)] focus-ring"
+      />
+      <button type="submit" className={PILL} disabled={saving || draft.trim() === note}>
+        保存
+      </button>
+      {note && (
+        <button type="button" className={PILL} disabled={saving} onClick={() => void save("")}>
+          删除描述
+        </button>
+      )}
+      <button type="button" className={PILL} disabled={saving} onClick={() => setDraft(null)}>
+        取消
+      </button>
+    </form>
+  );
+}
+
 /** 聊天记录：在完整记录里按关键词 / 日期查找，看前后文，导出 */
 export default function HistoryPanel({ target, title, initialFocusId, onRestore, onClose }: HistoryPanelProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -80,6 +144,7 @@ export default function HistoryPanel({ target, title, initialFocusId, onRestore,
   const focusRowRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [day, setDay] = useState("");
+  const [photosOnly, setPhotosOnly] = useState(false);
   const [result, setResult] = useState<{ hits: HistoryHit[]; total: number } | null>(null);
   const [context, setContext] = useState<Context | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -89,7 +154,7 @@ export default function HistoryPanel({ target, title, initialFocusId, onRestore,
 
   const targetParams = new URLSearchParams(target as Record<string, string>).toString();
   const terms = searchTerms(query);
-  const hasCondition = terms.length > 0 || Boolean(day);
+  const hasCondition = terms.length > 0 || Boolean(day) || photosOnly;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -124,12 +189,13 @@ export default function HistoryPanel({ target, title, initialFocusId, onRestore,
 
   // 停止输入 250ms 后再搜；条件变了就丢掉上一次的结果
   useEffect(() => {
-    if (!query.trim() && !day) return;
+    if (!query.trim() && !day && !photosOnly) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
         const params = new URLSearchParams(targetParams);
         if (query.trim()) params.set("q", query.trim());
+        if (photosOnly) params.set("photos", "1");
         if (day) {
           const from = new Date(`${day}T00:00:00`);
           const to = new Date(from);
@@ -150,7 +216,7 @@ export default function HistoryPanel({ target, title, initialFocusId, onRestore,
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query, day, targetParams]);
+  }, [query, day, photosOnly, targetParams]);
 
   const openContext = async (id: string) => {
     try {
@@ -175,6 +241,27 @@ export default function HistoryPanel({ target, title, initialFocusId, onRestore,
       ignore = true;
     };
   }, [initialFocusId, targetParams]);
+
+  const savePhotoNote = async (id: string, note: string) => {
+    try {
+      const res = await fetch("/api/history/photo-note", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...target, id, note }),
+      });
+      const data = await res.json();
+      if (!data?.success) throw new Error("save failed");
+      const photoNote: string = data.photoNote;
+      setContext(
+        (prev) => prev && { ...prev, messages: prev.messages.map((m) => (m.id === id ? { ...m, photoNote } : m)) }
+      );
+      setError(null);
+      return true;
+    } catch {
+      setError("描述没保存成功，请再试一次");
+      return false;
+    }
+  };
 
   const extend = async (mode: "before" | "after") => {
     if (!context || loadingMore) return;
@@ -236,6 +323,9 @@ export default function HistoryPanel({ target, title, initialFocusId, onRestore,
             ))}
           </div>
         )}
+        {m.role === "user" && m.imageUrl && (
+          <PhotoNote note={m.photoNote ?? ""} onSave={(note) => savePhotoNote(m.id, note)} />
+        )}
       </div>
     );
   };
@@ -287,6 +377,14 @@ export default function HistoryPanel({ target, title, initialFocusId, onRestore,
               aria-label="只看某一天"
               className="h-9 rounded-full border border-[var(--border-hairline)] bg-[var(--surface-panel,var(--bg-secondary))] px-3 text-[16px] sm:text-[12.5px] text-[var(--text-secondary)] dark:[color-scheme:dark] focus-ring"
             />
+            <button
+              type="button"
+              aria-pressed={photosOnly}
+              onClick={() => setPhotosOnly((on) => !on)}
+              className={`${PILL} h-9! ${photosOnly ? "border-[var(--accent-teal)]! bg-[var(--accent-teal)]/10! text-[var(--accent-teal)]!" : ""}`}
+            >
+              只看照片
+            </button>
           </div>
         )}
 
@@ -357,8 +455,14 @@ export default function HistoryPanel({ target, title, initialFocusId, onRestore,
                       <span className="font-semibold text-[var(--text-secondary)]">{hit.speaker}</span>
                       <span className="tabular-nums">{formatAt(hit.timestamp)}</span>
                     </span>
-                    <span className="mt-0.5 block text-[13.5px] leading-relaxed break-words">
-                      <Highlight text={hit.snippet} terms={terms} />
+                    <span className="mt-0.5 flex items-start gap-3">
+                      {hit.imageUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={thumbUrl(hit.imageUrl)} alt="" loading="lazy" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
+                      )}
+                      <span className="min-w-0 text-[13.5px] leading-relaxed break-words">
+                        <Highlight text={hit.snippet} terms={terms} />
+                      </span>
                     </span>
                   </button>
                 ))}

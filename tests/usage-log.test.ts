@@ -138,7 +138,7 @@ describe('后台开关与上限', () => {
 
   it('关掉后：世界设定和记忆整理改用规则，朋友圈不自动发，都不调用模型', async () => {
     const off = { enabled: false, dailyMax: 0 };
-    await storageRepo.saveSettings({ llmApiKey: KEY, llmBaseUrl: 'http://127.0.0.1:9999/v1', backgroundLimits: { moments: off, world: off, memory: off } });
+    await storageRepo.saveSettings({ llmApiKey: KEY, llmBaseUrl: 'http://127.0.0.1:9999/v1', backgroundLimits: { moments: off, world: off, memory: off, photoNote: off } });
     const slug = (await storageRepo.listPersonas()).find((p) => !p.isMaster)!.slug;
     const now = Date.now();
     await storageRepo.saveConversation(slug, Array.from({ length: 20 }, (_, i) => ({
@@ -158,6 +158,9 @@ describe('后台开关与上限', () => {
 
   it('设置校验', () => {
     expect(parseBackgroundLimits(DEFAULT_BACKGROUND_LIMITS)).toEqual(DEFAULT_BACKGROUND_LIMITS);
+    // 以前存下的设置没有后来新增的任务：照样能用，新任务按默认
+    const off = { enabled: false, dailyMax: 0 };
+    expect(parseBackgroundLimits({ moments: off, world: off, memory: off })).toEqual({ moments: off, world: off, memory: off, photoNote: DEFAULT_BACKGROUND_LIMITS.photoNote });
     expect(parseSettingsFields({ backgroundLimits: { moments: { enabled: true, dailyMax: -1 } } })).toHaveProperty('error');
     expect(estimateTokens('你好abcd')).toBe(3);
   });

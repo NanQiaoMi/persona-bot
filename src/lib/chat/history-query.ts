@@ -1,3 +1,4 @@
+import { photoText } from '@/lib/chat/photo-text';
 import { messagePreviewText } from '@/lib/chat/preview';
 import type { ConversationMessage } from '@/lib/storage/types';
 
@@ -14,6 +15,8 @@ export interface HistoryHit {
   speaker: string;
   timestamp: string;
   snippet: string;
+  /** 消息里的第一张照片 */
+  imageUrl?: string;
 }
 
 /** 按 id 找；页面刚发出的消息 id 与服务端不同，再按时间兜底 */
@@ -45,6 +48,13 @@ export function speakerName(m: ConversationMessage, title: string): string {
   return m.fromBot?.name || title;
 }
 
+/** 你发的照片，或 TA 拍来的照片（不含表情包） */
+const photoOf = (m: ConversationMessage): string | undefined =>
+  m.imageUrl || m.mediaCards?.find((c) => c.type === 'photo' && c.imageUrl)?.imageUrl;
+
+/** 搜索和列表用的文字：照片算上那句描述 */
+const textOf = (m: ConversationMessage): string => photoText({ ...m, content: messagePreviewText(m) });
+
 function snippetOf(text: string, term: string | undefined): string {
   const flat = text.replace(/\s+/g, ' ').trim();
   const at = term ? flat.toLowerCase().indexOf(term) : 0;
@@ -59,24 +69,26 @@ export function historyHit(m: ConversationMessage, title: string, term?: string)
     id: m.id,
     speaker: speakerName(m, title),
     timestamp: m.timestamp,
-    snippet: snippetOf(messagePreviewText(m) || '[图片]', term),
+    snippet: snippetOf(textOf(m) || '[图片]', term),
+    imageUrl: photoOf(m),
   };
 }
 
-/** 多个词用空格隔开，要全部出现；from / to 为毫秒时间戳，含头不含尾。结果从新到旧 */
+/** 多个词用空格隔开，要全部出现；from / to 为毫秒时间戳，含头不含尾；photosOnly 只要照片。结果从新到旧 */
 export function searchHistory(
   all: ConversationMessage[],
-  opts: { query?: string; from?: number; to?: number; title: string; limit?: number }
+  opts: { query?: string; from?: number; to?: number; photosOnly?: boolean; title: string; limit?: number }
 ): { hits: HistoryHit[]; total: number } {
   const terms = searchTerms(opts.query || '');
   const hasRange = opts.from !== undefined || opts.to !== undefined;
-  if (terms.length === 0 && !hasRange) return { hits: [], total: 0 };
+  if (terms.length === 0 && !hasRange && !opts.photosOnly) return { hits: [], total: 0 };
   const limit = opts.limit ?? 50;
   const hits: HistoryHit[] = [];
   let total = 0;
   for (let i = all.length - 1; i >= 0; i -= 1) {
     const m = all[i];
-    const text = messagePreviewText(m);
+    if (opts.photosOnly && !photoOf(m)) continue;
+    const text = textOf(m);
     if (!text && !m.imageUrl) continue;
     if (hasRange) {
       const at = Date.parse(m.timestamp);
@@ -107,7 +119,7 @@ export function historyToMarkdown(all: ConversationMessage[], title: string, tim
       lines.push('', `## ${label}`);
     }
     const parts = [m.quote && `> ${m.quote.name}：${m.quote.text}`, m.content?.trim()].filter(Boolean) as string[];
-    if (m.imageUrl) parts.push('[图片]');
+    if (m.imageUrl) parts.push(m.photoNote ? `[图片：${m.photoNote}]` : '[图片]');
     for (const c of m.mediaCards || []) {
       const kind = c.type === 'photo' ? '照片' : c.type === 'sticker' ? '表情包' : '语音';
       parts.push(`[${kind}${c.caption ? `：${c.caption}` : ''}]`);
