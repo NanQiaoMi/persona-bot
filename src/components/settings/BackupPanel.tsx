@@ -247,6 +247,7 @@ export default function BackupPanel({
   };
 
   const busy = status !== "";
+  const mediaChanges = preview ? preview.media.added + preview.media.replaced : 0;
   const mediaMb = summary ? Math.max(1, Math.round(summary.media.bytes / 1024 / 1024)) : 0;
 
   return (
@@ -270,7 +271,7 @@ export default function BackupPanel({
             onChange={(e) => setIncludeMedia(e.target.checked)}
             className="h-4 w-4 accent-[var(--accent-teal)]"
           />
-          包含图片（{summary.media.count} 张，约 {mediaMb} MB）
+          包含图片（{summary.media.count} 张，约 {mediaMb} MB）；不勾选也会带上你发的照片
         </label>
       )}
       <div className="flex flex-wrap gap-2">
@@ -305,7 +306,7 @@ export default function BackupPanel({
           <span>
             <span className="block text-[var(--text-primary)]">每周自动备份</span>
             <span className="block text-[var(--text-muted)]">
-              不含图片，留最近 3 份，存在这台电脑上：能防误删和文件损坏，防不了硬盘坏掉。改完要点「保存配置」。
+              图片只含你发的照片，留最近 3 份，存在这台电脑上：能防误删和文件损坏，防不了硬盘坏掉。改完要点「保存配置」。
             </span>
           </span>
         </label>
@@ -355,7 +356,7 @@ export default function BackupPanel({
           <p>
             {preview.includesMedia
               ? `图片：新增 ${preview.media.added} 张${preview.media.replaced ? `，替换 ${preview.media.replaced} 张` : ""}。`
-              : "这份备份不含图片，本机没有的图片会显示不出来。"}
+              : `这份备份里的图片只有你发的照片${mediaChanges ? `（要放回 ${mediaChanges} 张）` : ""}；TA 发的图如果本机没有，会显示不出来。`}
             没勾选的，以及备份里没有的角色和群，都保持原样。
           </p>
           {preview.settings && (
@@ -375,7 +376,7 @@ export default function BackupPanel({
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              disabled={busy || (picked.size === 0 && !withSettings && !preview.includesMedia)}
+              disabled={busy || (picked.size === 0 && !withSettings && !preview.includesMedia && !mediaChanges)}
               onClick={() => void handleApply()}
               className={buttonClass}
             >

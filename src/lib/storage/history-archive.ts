@@ -1,4 +1,6 @@
+import crypto from 'crypto';
 import { fs, path } from '@/lib/node-io';
+import { EMBEDDED_IMAGE_MARK, externalizePhotos } from '@/lib/media/user-photo';
 import type { ConversationMessage } from '@/lib/storage/types';
 
 /**
@@ -74,6 +76,50 @@ export async function readArchive(dir: string, folder = ARCHIVE_DIR): Promise<Co
     if (broken > 0) console.warn(`[storage] 聊天归档 ${name} 有 ${broken} 行无法读取，已跳过`);
   }
   return [...byKey.values()];
+}
+
+/**
+ * 把归档（含清空后回收区里、导入时换下来的）中整张嵌入的照片转存成文件，返回改了几个分段。
+ * 只换含照片的那几行，其余内容（包括读不出来的坏行）一字不动；写成新文件再整个换上。
+ */
+export async function externalizeArchivedPhotos(dir: string): Promise<number> {
+  let changed = 0;
+  const visit = async (folder: string): Promise<void> => {
+    for (const e of await fs.readdir(path.join(dir, folder), { withFileTypes: true }).catch(() => [])) {
+      const rel = path.join(folder, e.name);
+      if (e.isDirectory() && (folder || e.name.startsWith(ARCHIVE_DIR))) await visit(rel);
+      if (!folder || !e.isFile() || !SEGMENT_RE.test(e.name)) continue;
+      const file = path.join(dir, rel);
+      const raw = await fs.readFile(file, 'utf-8');
+      if (!raw.includes(EMBEDDED_IMAGE_MARK)) continue;
+      const lines = raw.split('\n');
+      let touched = false;
+      for (let i = 0; i < lines.length; i += 1) {
+        if (!lines[i].includes(EMBEDDED_IMAGE_MARK)) continue;
+        try {
+          const before = [JSON.parse(lines[i]) as ConversationMessage];
+          const after = await externalizePhotos(before);
+          if (after === before) continue;
+          lines[i] = JSON.stringify(after[0]);
+          touched = true;
+        } catch {
+          // 坏行原样留着
+        }
+      }
+      if (!touched) continue;
+      const tmp = `${file}.${crypto.randomUUID()}.tmp`;
+      try {
+        await fs.writeFile(tmp, lines.join('\n'), 'utf-8');
+        await fs.rename(tmp, file);
+      } catch (err) {
+        await fs.rm(tmp, { force: true }).catch(() => {});
+        throw err;
+      }
+      changed += 1;
+    }
+  };
+  await visit('');
+  return changed;
 }
 
 /** 归档 + 主文件，按时间先后；两边都有的以主文件为准 */

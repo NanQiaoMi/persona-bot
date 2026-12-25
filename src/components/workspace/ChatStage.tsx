@@ -16,6 +16,7 @@ import {
 } from "@/lib/storage/types";
 import BlobMascot, { getMascotConfigForPersona } from "./BlobMascot";
 import GrokComposer from "./GrokComposer";
+import { usePhotoAttachment } from "./hooks/usePhotoAttachment";
 import { GroupTypingRow } from "./GroupMessageRow";
 import MediaLightbox from "./MediaLightbox";
 import ThoughtSearchTrace from "./ThoughtSearchTrace";
@@ -178,7 +179,6 @@ export default function ChatStage({
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
-  const [droppedImage, setDroppedImage] = useState<string | null>(null);
   const [sharedToast, setSharedToast] = useState(false);
   const readingId = useReadingId();
   const [lightboxMedia, setLightboxMedia] = useState<LightboxMedia | null>(null);
@@ -196,6 +196,7 @@ export default function ChatStage({
   const stableToggleFavorite = useStableCallback((msg: ConversationMessage) => void onToggleFavorite(msg));
   // 正在引用的那句，跟着聊天走：切到别的聊天就不带过去
   const quoteChannel = activeGroup ? `group:${activeGroup.id}` : persona?.slug;
+  const attachment = usePhotoAttachment(quoteChannel);
   const [quoting, setQuoting] = useState<{ channel?: string; quote: MessageQuote } | null>(null);
   const activeQuote = quoting && quoting.channel === quoteChannel ? quoting.quote : null;
   const stableQuote = useStableCallback((msg: ConversationMessage) => {
@@ -297,13 +298,7 @@ export default function ChatStage({
     setIsDraggingFile(false);
     const file = e.dataTransfer?.files?.[0];
     if (!file || !file.type.startsWith("image/")) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setDroppedImage(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    void attachment.attach(file);
   };
 
   const handleScroll = () => {
@@ -966,8 +961,9 @@ export default function ChatStage({
         quote={activeQuote}
         onClearQuote={() => setQuoting(null)}
         onStop={onStopStreaming}
-        externalImage={droppedImage}
-        onClearExternalImage={() => setDroppedImage(null)}
+        photo={attachment.photo}
+        onAttachPhoto={(file) => void attachment.attach(file)}
+        onClearPhoto={attachment.clear}
         disabled={Boolean(streaming)}
         thinkMode={thinkMode}
         onToggleThink={onToggleThink}

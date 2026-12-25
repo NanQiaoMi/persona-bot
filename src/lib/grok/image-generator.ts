@@ -1,6 +1,7 @@
 import type { UsagePurpose } from '@/lib/usage/types';
 import { meterCall, type CallMeta } from '@/lib/usage/usage-log';
 import { fs, path } from '@/lib/node-io';
+import { GENERATED_MEDIA_DIR } from '@/lib/media/media-dir';
 import { ensureThumbnail } from '@/lib/media/thumbnails';
 import {
   LOCAL_CHAT_MODELS,
@@ -10,12 +11,7 @@ import {
 
 export { LOCAL_CHAT_MODELS, LOCAL_GATEWAY_BASE_URL, LOCAL_IMAGE_MODELS };
 
-// 与存储层一致：PERSONABOT_DATA_ROOT 可把数据目录指到别处（测试时为临时目录）
-export const GENERATED_MEDIA_DIR = path.join(
-  process.env.PERSONABOT_DATA_ROOT?.trim() || process.cwd(),
-  '.data',
-  'generated-media'
-);
+export { GENERATED_MEDIA_DIR };
 
 export { isLocalGatewayUrl } from '@/lib/llm/client';
 

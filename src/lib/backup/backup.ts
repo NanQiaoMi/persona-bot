@@ -1,7 +1,7 @@
 /**
  * 整体备份与恢复。
  *
- * 备份：角色、聊天、群、设置（可选图片）打成一个 .tar.gz，末尾附清单（每个文件的大小与校验和）。
+ * 备份：角色、聊天、群、设置、你发的照片（可选其余图片）打成一个 .tar.gz，末尾附清单（每个文件的大小与校验和）。
  * 恢复：先完整解到临时区核对，任何一处不对就整份丢弃；通过后按「一个角色 / 一个群 / 一张图」整体替换，
  * 换下来的旧数据移进回退区，7 天内可以撤回。备份里没有的角色和群保持原样，不会被删。
  */
@@ -12,6 +12,7 @@ import { createGunzip, createGzip } from 'zlib';
 import { BackupFormatError, readTar, TAR_END, tarEntry } from '@/lib/backup/tar';
 import { hasAnyInflight } from '@/lib/chat/inflight';
 import { GENERATED_MEDIA_DIR } from '@/lib/grok/image-generator';
+import { isUserPhotoFile } from '@/lib/media/user-photo';
 import { SAFE_MEDIA_FILENAME_RE, thumbnailPathFor } from '@/lib/media/thumbnails';
 import { joinHistory, readArchive } from '@/lib/storage/history-archive';
 import { resolveDataRoot, storageRepo } from '@/lib/storage/repository';
@@ -171,14 +172,13 @@ async function* backupEntries(includeMedia: boolean): AsyncGenerator<Buffer> {
     for (const f of collected) yield entry(f.name, f.data);
   }
   yield entry('settings.json', Buffer.from(JSON.stringify(portableSettings(await storageRepo.getSettings()), null, 2)));
-  if (includeMedia) {
-    for (const name of await listMediaFiles()) {
-      const data = await fs.readFile(path.join(GENERATED_MEDIA_DIR, name)).catch((err) => {
-        if (isMissing(err)) return null;
-        throw err;
-      });
-      if (data) yield entry(`media/${name}`, data);
-    }
+  // 你发的照片没法重新生成，不选图片也带上
+  for (const name of (await listMediaFiles()).filter((n) => includeMedia || isUserPhotoFile(n))) {
+    const data = await fs.readFile(path.join(GENERATED_MEDIA_DIR, name)).catch((err) => {
+      if (isMissing(err)) return null;
+      throw err;
+    });
+    if (data) yield entry(`media/${name}`, data);
   }
   const manifest = { format: FORMAT, version: VERSION, createdAt: new Date().toISOString(), includesMedia: includeMedia, files };
   yield tarEntry(MANIFEST, Buffer.from(JSON.stringify(manifest)));

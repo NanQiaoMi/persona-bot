@@ -195,8 +195,9 @@ export async function sweepMediaTrash(
   const restored: string[] = [];
   const deleted: string[] = [];
   for (const entry of trash) {
-    if (referenced.has(entry.name)) {
-      if (await restoreEntry(entry)) restored.push(entry.name);
+    // 又用上了就放回；原位置已经有同一张（比如同一张照片又发了一次）时放不回去，到期照常删掉这份多余的
+    if (referenced.has(entry.name) && (await restoreEntry(entry))) {
+      restored.push(entry.name);
     } else if (nowMs >= entry.deleteAt) {
       await fs.rm(path.join(trashDir(), entry.file), { force: true });
       await fs.rm(thumbnailPathFor(GENERATED_MEDIA_DIR, entry.name), { force: true });
@@ -208,14 +209,19 @@ export async function sweepMediaTrash(
 
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 
-/** 清理媒体回收目录、清空满 7 天的聊天，恢复备份时换下的旧数据，以及过期的用量日志；到期时做每周自动备份。服务启动一分钟后跑一次，之后每小时一次；电脑关着时错过的，下次启动会补上 */
+/** 先把旧聊天里嵌着的照片转存成文件；再清理媒体回收目录、清空满 7 天的聊天，恢复备份时换下的旧数据，以及过期的用量日志；到期时做每周自动备份。服务启动一分钟后跑一次，之后每小时一次；电脑关着时错过的，下次启动会补上 */
 export function startMediaTrashSweeper(): void {
   const store = globalThis as { __personabotMediaSweeper?: boolean };
   if (store.__personabotMediaSweeper) return;
   store.__personabotMediaSweeper = true;
   const run = () =>
     void storageRepo
-      .purgeExpiredClearedHistory()
+      .externalizeStoredPhotos()
+      .then((changed) => {
+        if (changed) console.info(`[storage] 已把 ${changed} 个聊天文件里的照片转存成单独的文件`);
+      })
+      .catch((err) => console.warn('[storage] 照片转存没做完，下次再试：', err))
+      .then(() => storageRepo.purgeExpiredClearedHistory())
       .then((purged) => {
         if (purged) console.info(`[history] 彻底删除 ${purged} 份清空满 7 天的聊天`);
       })

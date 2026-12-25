@@ -3,11 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { PERSONA_MODES } from "@/lib/grok/persona-modes";
 import { MessageQuote, PersonaMode, PersonaSummary } from "@/lib/storage/types";
+import { thumbUrl } from "@/lib/media/thumb-url";
 import { showToast } from "@/lib/ui/feedback";
 import { setListening } from "@/lib/ui/read-aloud";
 import { confirmVoiceInput, voiceInputProblem } from "@/lib/ui/voice-input";
 import BlobMascot, { getMascotConfigForPersona } from "./BlobMascot";
 import LineIcon from "./LineIcon";
+import type { PhotoAttachment } from "./hooks/usePhotoAttachment";
 
 interface GrokComposerProps {
   value: string;
@@ -19,8 +21,10 @@ interface GrokComposerProps {
     mentionedSlug?: string;
   }) => void;
   onStop?: () => void;
-  externalImage?: string | null;
-  onClearExternalImage?: () => void;
+  /** 待发的照片；url 为 null 表示还在处理 */
+  photo: PhotoAttachment | null;
+  onAttachPhoto: (file: Blob) => void;
+  onClearPhoto: () => void;
   disabled?: boolean;
   thinkMode?: boolean;
   onToggleThink?: () => void;
@@ -58,8 +62,9 @@ export default function GrokComposer({
   onChange,
   onSend,
   onStop,
-  externalImage,
-  onClearExternalImage,
+  photo,
+  onAttachPhoto,
+  onClearPhoto,
   disabled,
   thinkMode = true,
   onToggleThink,
@@ -76,7 +81,6 @@ export default function GrokComposer({
   quote,
   onClearQuote,
 }: GrokComposerProps) {
-  const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mentionIndex, setMentionIndex] = useState(0);
@@ -144,13 +148,7 @@ export default function GrokComposer({
         const file = item.getAsFile();
         if (!file) continue;
         e.preventDefault();
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (typeof reader.result === "string") {
-            setImagePreview(reader.result);
-          }
-        };
-        reader.readAsDataURL(file);
+        onAttachPhoto(file);
         return;
       }
     }
@@ -159,13 +157,9 @@ export default function GrokComposer({
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setImagePreview(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    // 清掉选择，出错后还能再选同一张
+    e.target.value = "";
+    onAttachPhoto(file);
     setMenuOpen(false);
   };
 
@@ -212,14 +206,16 @@ export default function GrokComposer({
     setTimeout(() => textInputRef.current?.focus(), 0);
   };
 
-  const activeImagePreview = imagePreview || externalImage || null;
-
   const handleSubmit = (
     requestPhoto = false,
     requestSticker = false
   ) => {
     if (disabled) return;
-    if (!value.trim() && !activeImagePreview && !requestPhoto && !requestSticker) return;
+    if (!value.trim() && !photo && !requestPhoto && !requestSticker) return;
+    if (photo && !photo.url) {
+      showToast("照片还在处理，稍等一下再发");
+      return;
+    }
     const matchedInText = personas.find((p) =>
       value.includes(`@${p.name}`)
     )?.slug;
@@ -232,13 +228,12 @@ export default function GrokComposer({
         ? selectedMentionSlug
         : undefined);
     onSend({
-      imageUrl: activeImagePreview || undefined,
+      imageUrl: photo?.url || undefined,
       requestPhoto,
       requestSticker,
       mentionedSlug: resolvedMentionSlug,
     });
-    setImagePreview(null);
-    onClearExternalImage?.();
+    onClearPhoto();
     setSelectedMentionSlug(undefined);
     setMenuOpen(false);
   };
@@ -291,7 +286,7 @@ export default function GrokComposer({
     }
   };
 
-  const hasContent = Boolean(value.trim()) || Boolean(activeImagePreview);
+  const hasContent = Boolean(value.trim()) || Boolean(photo);
   const showModesSection = Boolean(
     onToggleThink || onToggleDeepSearch || onChangeMode
   );
@@ -520,20 +515,24 @@ export default function GrokComposer({
         )}
 
         {/* Active Image Attachment Preview */}
-        {activeImagePreview && (
+        {photo && (
           <div className="mb-2.5 inline-flex max-w-full items-center gap-2.5 pl-2 pr-2.5 py-1.5 rounded-[14px] bg-[var(--surface-card,var(--bg-composer))] border border-[var(--border-hairline,var(--border-subtle))] shadow-[var(--active-row-shadow)] animate-fade-in">
             <div className="relative w-10 h-10 rounded-[10px] overflow-hidden border border-[var(--border-hairline,var(--border-subtle))] shrink-0">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={activeImagePreview}
-                alt="上传预览"
-                decoding="async"
-                className="w-full h-full object-cover"
-              />
+              {photo.url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={thumbUrl(photo.url)}
+                  alt="上传预览"
+                  decoding="async"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full animate-pulse bg-[var(--bg-hover)]" />
+              )}
             </div>
             <div className="min-w-0 pr-1">
               <div className="text-[11.5px] font-medium text-[var(--text-primary)] leading-tight">
-                已附带图片
+                {photo.url ? "已附带图片" : "正在处理照片…"}
               </div>
               <div className="text-[10.5px] text-[var(--text-muted)] truncate mt-0.5">
                 发送后将结合画面与人设点评
@@ -544,8 +543,7 @@ export default function GrokComposer({
               aria-label="移除图片"
               title="移除图片"
               onClick={() => {
-                setImagePreview(null);
-                onClearExternalImage?.();
+                onClearPhoto();
               }}
               className="w-6 h-6 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-rose-500 hover:bg-[var(--bg-hover)] active:scale-[0.94] transition-interactive focus-ring shrink-0 cursor-pointer"
             >

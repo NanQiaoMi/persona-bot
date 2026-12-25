@@ -9,9 +9,9 @@ export interface PendingBurstSnapshot {
   messages: ConversationMessage[];
 }
 
-/** 发给 /api/chat/stream 的单条消息：只带服务端需要的字段 */
+/** 发给 /api/chat/stream 的单条消息：只带服务端需要的字段。照片只传地址，整张嵌入的旧图不重传，免得超过大小上限 */
 export function toRequestMessage(m: ConversationMessage) {
-  return { role: m.role, content: m.content, imageUrl: m.imageUrl, timestamp: m.timestamp, quote: m.quote };
+  return { role: m.role, content: m.content, imageUrl: m.imageUrl?.startsWith('data:') ? undefined : m.imageUrl, timestamp: m.timestamp, quote: m.quote };
 }
 
 export function buildStreamRequestBody(snapshot: PendingBurstSnapshot) {
