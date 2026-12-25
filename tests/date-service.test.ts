@@ -36,6 +36,7 @@ beforeEach(async () => {
   }));
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -91,8 +92,9 @@ describe('准点通道', () => {
   });
 
   it('祝福在凌晨先不发，提醒照发', async () => {
-    const night = new Date();
-    night.setHours(3, 0, 0, 0);
+    // 保存前会按当前时间再核对一次，所以整个时钟都拨到凌晨 3 点；否则在 0–3 点跑测试会失败
+    const night = new Date(2026, 5, 15, 3, 0, 0);
+    vi.useFakeTimers({ toFake: ['Date'], now: night });
     const birthday: PersonaDate = {
       id: 'b', kind: 'yearly', title: '我的生日', month: night.getMonth() + 1, day: night.getDate(), createdAt: '2020-01-01T00:00:00.000Z',
     };
