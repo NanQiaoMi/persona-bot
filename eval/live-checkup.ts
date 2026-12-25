@@ -33,6 +33,8 @@ interface Check {
 interface Call {
   ms: number;
   ok: boolean;
+  /** 失败时的状态码，连不上时没有 */
+  status?: number;
   kind: 'text' | 'image';
 }
 interface Result {
@@ -67,6 +69,7 @@ function guardFetch() {
     };
     try {
       const res = await real(input, init);
+      call.status = res.status;
       if (!res.ok || !res.body) {
         finish(res.ok);
         return res;
@@ -80,6 +83,19 @@ function guardFetch() {
       throw err;
     }
   };
+}
+
+/** 填充用的闲聊，各不相同，免得被群摘要当成「重复梗」 */
+const SMALL_TALK = [
+  '午饭吃了面', '地铁上差点坐过站', '同事送了我一盒草莓', '晚上去楼下跑了两圈', '新买的杯子到了', '电梯又坏了',
+  '看了半集纪录片就困了', '阳台的薄荷长新叶子了', '今天开了三个会', '路过一家新开的面包店', '洗衣机响得像拖拉机', '找到了丢了一周的耳机',
+];
+
+/** 同一段 12 个字以上的话出现两次以上 */
+function repeats(text: string): boolean {
+  const flat = text.replace(/\s+/g, '');
+  for (let i = 0; i + 12 <= flat.length; i += 1) if (flat.indexOf(flat.slice(i, i + 12), i + 1) !== -1) return true;
+  return false;
 }
 
 /** 等回复之后的后台调用（摘要、照片描述……）都结束 */
@@ -147,6 +163,7 @@ async function run() {
     }, (e) => {
       if (e.type === 'degraded') degraded.push(e.message);
     });
+    if (repeats(reply.content)) degraded.push('回复里有成段重复');
     return reply.content;
   };
   const lastUser = async (slug: string) => (await storageRepo.getConversation(slug, 20)).findLast((m) => m.role === 'user')!;
@@ -155,7 +172,7 @@ async function run() {
     lines.map(([role, content], i) => ({ id: `${tag}-${i}`, role, content, timestamp: ago(days, i) }));
   const smallTalk = (tag: string, days: number, turns: number) =>
     talk(tag, days, Array.from({ length: turns }, (_, i) => [
-      ['user', `今天第 ${i + 1} 件小事，午饭吃了面`],
+      ['user', SMALL_TALK[i % SMALL_TALK.length]],
       ['assistant', '听着还行，晚上早点睡'],
     ] as Array<['user' | 'assistant', string]>).flat());
 
@@ -198,14 +215,18 @@ async function run() {
         check('用上了模型', result.usedLLM);
         const text = (await items()).map((m) => m.text).join('\n');
         for (const word of ['花生', '成都', '小满']) check(`记下${word}`, text.includes(word));
+        let deleted = false;
         for (let i = 0; i < 6; i += 1) {
           const target = (await items()).find((m) => m.text.includes('花生'));
           if (!target) break;
+          deleted = true;
           await memoryRoute(
             new Request('http://x', { method: 'POST', body: JSON.stringify({ action: 'delete', line: target.line, raw: target.raw }) }),
             { params: Promise.resolve({ slug }) }
           );
         }
+        // 没记下就没有东西可删，后面这项不用再问模型
+        if (!deleted) return;
         const again = await consolidatePersonaEvolution(slug, { force: true });
         note(`删掉花生后再整理：${again.addedMemories.join('；') || '（无新增）'}`);
         check('删掉的没有再记回来', !(await items()).some((m) => m.text.includes('花生')));
@@ -371,11 +392,12 @@ async function run() {
       await settle();
       result.calls = calls.slice(from);
       if (!result.calls.length) result.checks.push({ name: '真的调用了模型', ok: false });
-      if (degraded.length) result.checks.push({ name: `没有降级成离线回复（${[...new Set(degraded)].join('；')}）`, ok: false });
+      if (degraded.length) result.checks.push({ name: `没有离线回复或成段重复（${[...new Set(degraded)].join('；')}）`, ok: false });
       results.push(result);
       const failed = result.checks.filter((c) => !c.ok);
       console.log(`${result.error || failed.length ? '✗' : '✓'} ${persona.name} · ${s.title}：${result.checks.length - failed.length}/${result.checks.length} 项，${result.calls.length} 次调用`);
       for (const c of failed) console.log(`    没过：${c.name}`);
+      for (const c of result.calls) if (!c.ok) console.log(`    调用失败：${c.status ?? '没连上'}，${(c.ms / 1000).toFixed(1)} 秒`);
       if (result.error) console.log(`    出错：${result.error}`);
       for (const n of result.notes) console.log(`    ${n.replace(/\n+/g, ' / ')}`);
       if (calls.length >= maxCalls) {
