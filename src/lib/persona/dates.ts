@@ -340,7 +340,11 @@ export function buildDatesDirective(captured: CapturedDates, userText: string, n
   const lines: string[] = [];
   const today = startOfDay(now).getTime();
   for (const d of captured.added) {
-    lines.push(`- 你刚记下：${describeDate(d, now)}。自然地答应一声，${d.kind === 'reminder' ? '说清是什么时候，' : ''}别说自己做不到`);
+    lines.push(
+      d.kind === 'reminder'
+        ? `- 你刚记下：${describeDate(d, now)}。自然地答应一声，说清是什么时候。到点会真的由你发消息过去，所以别说自己不能主动提醒，也别叫对方另设闹钟`
+        : `- 你刚记下：${describeDate(d, now)}。自然地答应一声，别说自己做不到`
+    );
   }
   for (const d of captured.removed) lines.push(`- 你刚取消了提醒「${d.title}」，自然地应一声`);
   if (captured.problem) lines.push(`- ${PROBLEM_HINT[captured.problem]}`);
