@@ -17,6 +17,7 @@ interface CommandPaletteProps {
   onToggleTheme: () => void;
   onOpenSettings: () => void;
   onOpenFavorites: () => void;
+  onOpenMyMoments: () => void;
   onOpenCreateBot?: () => void;
 }
 
@@ -30,6 +31,7 @@ export default function CommandPalette({
   onToggleTheme,
   onOpenSettings,
   onOpenFavorites,
+  onOpenMyMoments,
   onOpenCreateBot,
 }: CommandPaletteProps) {
   const router = useRouter();
@@ -204,6 +206,18 @@ export default function CommandPalette({
                   </span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenMyMoments();
+                  onClose();
+                }}
+                className="w-full px-3 py-2 rounded-[14px] hover:bg-[var(--bg-hover)] text-left flex items-center gap-3 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150 cursor-pointer"
+              >
+                <span className="w-7 text-center">🌿</span>
+                <span>我的朋友圈</span>
+              </button>
 
               <button
                 type="button"

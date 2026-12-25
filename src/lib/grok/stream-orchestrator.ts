@@ -1,3 +1,4 @@
+import { buildMomentTalkDirective } from '@/lib/persona/moment-directive';
 import { meterCall } from '@/lib/usage/usage-log';
 import { throwIfStopped } from '@/lib/chat/turn-stop';
 import { evolveTurnEmotion } from '@/lib/emotion/turn';
@@ -1507,12 +1508,18 @@ export async function executeGrokChatTurn(
           now: presenceNow,
         })
       : '';
+  // 朋友圈里的往来同样只在 TA 自己的单聊里带：群里可能有看不到那条的人
+  const momentTalkDirective =
+    ownsChannel && !req.skipPersistence && !isMasterBot
+      ? await buildMomentTalkDirective(persona.slug, presenceNow).catch(() => '')
+      : '';
   const systemPrompt = [
     baseSystemPrompt,
     presence ? buildPresenceDirective(presence) : '',
     aboutMeDirective,
     memoryDirectives,
     recallDirective,
+    momentTalkDirective,
     datesDirective,
     worldDirective,
     repetitionDirective,

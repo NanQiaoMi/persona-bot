@@ -27,7 +27,7 @@ export function parsePhotoNote(raw: string): string {
   return text.length < 4 || CANNOT_SEE.test(text) ? '' : text;
 }
 
-async function describePhoto(llm: LlmConfig, dataUrl: string): Promise<string> {
+export async function describePhoto(llm: LlmConfig, dataUrl: string): Promise<string> {
   const raw = await chatCompletion(
     llm,
     [

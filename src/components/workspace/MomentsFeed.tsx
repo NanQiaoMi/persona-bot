@@ -222,6 +222,7 @@ export default function MomentsFeed({
         setPosts(data.posts);
         setCommentDraft("");
         setCommentingId(null);
+        if (!data.replyComment) setNotice(`评论已发出，${persona.name} 这次没有接话`);
       } else {
         setNotice(data?.error || "评论发送失败");
       }

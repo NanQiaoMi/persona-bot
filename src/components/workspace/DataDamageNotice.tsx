@@ -19,6 +19,7 @@ export async function fetchDamagedFiles(): Promise<DamagedFile[]> {
 function restoreItems(files: DamagedFile[]): string[] {
   const keys = files.flatMap(({ file }) => {
     if (file.startsWith(".data/settings.json.")) return ["settings"];
+    if (file.startsWith(".data/my-moments.json.")) return ["my-moments.json"];
     return /^(?:\.data\/)?((?:exes|groups)\/[^/]+)\//.exec(file)?.[1] ?? [];
   });
   return [...new Set(keys)];

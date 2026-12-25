@@ -6,6 +6,8 @@ import SplashScreen, { shouldShowSplash } from "./SplashScreen";
 import { useStableCallback } from "@/lib/hooks/use-stable-callback";
 import type { ConversationMessage, PersonaMode } from "@/lib/storage/types";
 import HistoryPanel from "./HistoryPanel";
+import MyMomentsPanel from "./MyMomentsPanel";
+import { useMyMomentUpdates } from "./hooks/useMyMomentUpdates";
 import FavoritesPanel from "./FavoritesPanel";
 import { useFavorites } from "./hooks/useFavorites";
 import type { FavoriteItem, FavoriteTarget } from "@/lib/chat/favorites";
@@ -243,6 +245,8 @@ handleRestoreHistory,
   /** 打开着的聊天记录；focus 是从收藏跳过来要定位的那条 */
   const [showHistory, setShowHistory] = useState<{ focus?: FavoriteItem } | null>(null);
   const [showFavorites, setShowFavorites] = useState(false);
+  const [showMyMoments, setShowMyMoments] = useState(false);
+  const myMomentsVersion = useMyMomentUpdates(showMyMoments, () => setShowMyMoments(true));
   const { toggleFavorite } = useFavorites(channel, () => setShowFavorites(true));
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
@@ -294,6 +298,7 @@ handleRestoreHistory,
   const sidebarDeleteGroup = useStableCallback(handleDeleteGroup);
   const sidebarOpenSettings = useStableCallback(() => setShowSettings(true));
   const sidebarOpenFavorites = useStableCallback(() => setShowFavorites(true));
+  const sidebarOpenMyMoments = useStableCallback(() => setShowMyMoments(true));
   const sidebarOpenCommandPalette = useStableCallback(() => setShowCommandPalette(true));
   const sidebarOpenCreateBot = useStableCallback(() => setShowCreateBot(true));
   const sidebarToggleTheme = useStableCallback(handleToggleTheme);
@@ -374,6 +379,7 @@ handleRestoreHistory,
           onDeleteGroup={sidebarDeleteGroup}
           onOpenSettings={sidebarOpenSettings}
           onOpenFavorites={sidebarOpenFavorites}
+          onOpenMyMoments={sidebarOpenMyMoments}
           onOpenCommandPalette={sidebarOpenCommandPalette}
           onOpenCreateBot={sidebarOpenCreateBot}
           theme={theme}
@@ -594,6 +600,13 @@ handleRestoreHistory,
           onClose={() => setShowFavorites(false)}
         />
       )}
+      {showMyMoments && (
+        <MyMomentsPanel
+          personas={personas.filter((p) => !p.isMaster && p.slug !== "master-bot")}
+          refreshKey={myMomentsVersion}
+          onClose={() => setShowMyMoments(false)}
+        />
+      )}
       <CommandPalette
         isOpen={showCommandPalette}
         onClose={() => setShowCommandPalette(false)}
@@ -604,6 +617,7 @@ handleRestoreHistory,
         onToggleTheme={handleToggleTheme}
         onOpenSettings={() => setShowSettings(true)}
         onOpenFavorites={() => setShowFavorites(true)}
+        onOpenMyMoments={() => setShowMyMoments(true)}
         onOpenCreateBot={() => setShowCreateBot(true)}
       />
 

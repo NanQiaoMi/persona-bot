@@ -44,7 +44,9 @@ const SETTING_FIELDS = [
   'autoBackup',
 ] as const satisfies ReadonlyArray<keyof RuntimeSettings>;
 
-type UnitKind = 'persona' | 'group' | 'media' | 'settings';
+/** moments：你发的朋友圈，只有一个文件 */
+type UnitKind = 'persona' | 'group' | 'media' | 'settings' | 'moments';
+const MY_MOMENTS = 'my-moments.json';
 interface Unit {
   kind: UnitKind;
   id: string;
@@ -72,17 +74,21 @@ function unitPath({ kind, id }: Unit): string {
       return path.join(GENERATED_MEDIA_DIR, id);
     case 'settings':
       return path.join(dataDir(), 'settings.json');
+    case 'moments':
+      return path.join(dataDir(), MY_MOMENTS);
   }
 }
 
 /** 在备份包、临时区和回退区里的相对位置 */
 function unitEntry({ kind, id }: Unit): string {
+  if (kind === 'moments') return MY_MOMENTS;
   return kind === 'settings' ? 'settings.json' : `${{ persona: 'exes', group: 'groups', media: 'media' }[kind]}/${id}`;
 }
 
 /** 备份包里的路径属于哪个单元；不认识的路径（含 ..、绝对路径、隐藏文件）返回 null */
 export function unitOfEntry(name: string): Unit | null {
   if (name === 'settings.json') return { kind: 'settings', id: '' };
+  if (name === MY_MOMENTS) return { kind: 'moments', id: '' };
   const [top, id, ...rest] = name.split('/');
   if (top === 'media') return rest.length === 0 && SAFE_MEDIA_FILENAME_RE.test(id ?? '') ? { kind: 'media', id } : null;
   if ((top !== 'exes' && top !== 'groups') || !DIR_RE.test(id ?? '')) return null;
@@ -102,7 +108,7 @@ const sha256 = (data: Buffer) => crypto.createHash('sha256').update(data).digest
 function exclusive<T>(unit: Unit, fn: () => Promise<T>): Promise<T> {
   if (unit.kind === 'persona') return storageRepo.withPersonaExclusive(unit.id, fn);
   if (unit.kind === 'group') return storageRepo.withGroupExclusive(unit.id, fn);
-  return storageRepo.withLock(unit.kind === 'settings' ? 'settings' : `media:${unit.id}`, fn);
+  return storageRepo.withLock(unit.kind === 'settings' ? 'settings' : unit.kind === 'moments' ? 'my-moments' : `media:${unit.id}`, fn);
 }
 
 // ---------------- 备份 ----------------
@@ -172,6 +178,8 @@ async function* backupEntries(includeMedia: boolean): AsyncGenerator<Buffer> {
     for (const f of collected) yield entry(f.name, f.data);
   }
   yield entry('settings.json', Buffer.from(JSON.stringify(portableSettings(await storageRepo.getSettings()), null, 2)));
+  const moments = await storageRepo.getMyMoments();
+  if (moments.length > 0) yield entry(MY_MOMENTS, Buffer.from(JSON.stringify(moments, null, 2)));
   // 你发的照片没法重新生成，不选图片也带上
   for (const name of (await listMediaFiles()).filter((n) => includeMedia || isUserPhotoFile(n))) {
     const data = await fs.readFile(path.join(GENERATED_MEDIA_DIR, name)).catch((err) => {
@@ -225,6 +233,8 @@ export interface BackupPreview {
   includesMedia: boolean;
   personas: PreviewItem[];
   groups: PreviewItem[];
+  /** 你发的朋友圈：备份里和本机各有几条 */
+  moments: { backup: number; current: number } | null;
   media: { added: number; replaced: number };
   settings: { llmBaseUrl: string; llmModel: string; clearsKey: boolean } | null;
 }
@@ -333,6 +343,20 @@ async function stagedSettings(root: string): Promise<{ patch: Partial<RuntimeSet
   return { patch: parsed.patch, clearsKey };
 }
 
+async function stagedMoments(root: string): Promise<BackupPreview['moments']> {
+  const raw = await readJson(path.join(root, MY_MOMENTS));
+  if (raw === undefined) return null;
+  const ok = (p: unknown) =>
+    isRecord(p) &&
+    typeof p.id === 'string' &&
+    typeof p.content === 'string' &&
+    typeof p.createdAt === 'string' &&
+    (p.visibleTo === 'all' || Array.isArray(p.visibleTo)) &&
+    [p.likes, p.comments, p.pending].every(Array.isArray);
+  if (!Array.isArray(raw) || !raw.every(ok)) throw new BackupFormatError();
+  return { backup: raw.length, current: (await storageRepo.getMyMoments()).length };
+}
+
 /** 核对上传的备份并给出预览。不改动任何现有数据；不合格的备份当场删掉 */
 export async function inspectBackup(id: string): Promise<BackupPreview> {
   const root = workPath(id, 'files');
@@ -358,6 +382,7 @@ export async function inspectBackup(id: string): Promise<BackupPreview> {
         else media[current ? 'replaced' : 'added'] += 1;
       }
       const settings = await stagedSettings(root);
+      const moments = await stagedMoments(root);
       await fs.writeFile(workPath(id, 'ready.json'), JSON.stringify({ units, same }), { mode: 0o600 });
       await fs.rm(workPath(id, 'upload.tar.gz'));
       const merged = settings && { ...(await storageRepo.getSettings()), ...settings.patch };
@@ -367,6 +392,7 @@ export async function inspectBackup(id: string): Promise<BackupPreview> {
         includesMedia,
         personas,
         groups,
+        moments,
         media,
         settings: settings && merged && { llmBaseUrl: merged.llmBaseUrl, llmModel: merged.llmModel, clearsKey: settings.clearsKey },
       };
@@ -472,7 +498,7 @@ function assertIdle(): void {
   if (hasAnyInflight()) throw new BackupError('还有聊天正在回复，等它说完再恢复', 409);
 }
 
-/** 正式恢复，返回回退编号。items 是要恢复的角色和群（exes/编号、groups/编号），不传就是全部 */
+/** 正式恢复，返回回退编号。items 是要恢复的角色、群（exes/编号、groups/编号）和你发的朋友圈（my-moments.json），不传就是全部 */
 export async function applyRestore(id: string, options: { settings: boolean; items?: string[] }): Promise<string> {
   const root = workPath(id, 'files');
   return storageRepo.withLock('backup-restore', async () => {
@@ -483,7 +509,7 @@ export async function applyRestore(id: string, options: { settings: boolean; ite
     const wanted = options.items && new Set(options.items);
     const units: Unit[] = [];
     for (const u of ready.units) {
-      if (wanted && (u.kind === 'persona' || u.kind === 'group') && !wanted.has(unitEntry(u))) continue;
+      if (wanted && (u.kind === 'persona' || u.kind === 'group' || u.kind === 'moments') && !wanted.has(unitEntry(u))) continue;
       if (u.kind === 'settings' && !options.settings) continue;
       // 一模一样的图不用动；但预览之后被删掉的（比如自动清理）要补回来
       if (u.kind === 'media' && same.has(u.id) && (await exists(unitPath(u)))) continue;

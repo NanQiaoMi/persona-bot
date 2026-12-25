@@ -13,6 +13,7 @@ import {
   autoCaptureSceneAssetFromPhoto,
   matchSceneAssetForCaption,
 } from '@/lib/persona/scene-assets';
+import { writeMomentComment } from '@/lib/persona/moment-comment';
 import { linkPhotoToWorld } from '@/lib/persona/world-refresh';
 import { runInBackground } from '@/lib/usage/usage-log';
 import { storageRepo } from '@/lib/storage/repository';
@@ -730,42 +731,18 @@ export async function addUserMomentCommentAndReply(
   const llm = resolveLlmConfig(settings);
   if (llm.canCall) {
     try {
-      const raw = await chatCompletion(
-        llm,
-        [
-          {
-            role: 'system',
-            content: `${persona.personaMd.slice(0, 1400)}\n你是「${persona.name}」，正在自己的微信朋友圈评论区回复对方留言。只输出 1 句 6~40 字自然口语回复，不要加引号和名字前缀，不要 AI 客套。`,
-          },
-          {
-            role: 'user',
-            content: `你发的朋友圈：「${targetPost.content}」\n对方的评论：「${clean}」\n请以本人性格简短自然回复对方：`,
-          },
-        ],
-        { purpose: 'moments', temperature: 0.85, timeoutMs: 20000 }
-      );
-      replyText = raw.replace(/^["'「]|["'」]$/g, '').trim().slice(0, 120);
+      replyText = await writeMomentComment(llm, persona, {
+        owner: '你',
+        post: targetPost.content,
+        thread: targetPost.comments.filter((c) => c.isUser || c.authorSlug === slug),
+      });
     } catch {
-      // Fallback cleanly below
+      // 下面按没回复处理
     }
   }
 
-  if (!replyText) {
-    const isTease = /哈哈|笑|好看|漂亮|帅|带我|请客|厉害/.test(clean);
-    if (persona.slug === 'xia-you') {
-      replyText = isTease
-        ? '少贫嘴了，就你会挑好听的说'
-        : '嗯哼，下次有空一起双排呀';
-    } else if (/陈野/.test(persona.name)) {
-      replyText = isTease
-        ? '那必须的，下回顺路带你去吃好的'
-        : '收到，下回探店喊上你一起';
-    } else {
-      replyText = isTease
-        ? '哈哈哈懂我！下回喊上你一起～'
-        : '就知道你会注意到这个，等你来找我玩呀';
-    }
-  }
+  // 模型写不出就先不回，不用套话顶上
+  if (!replyText) return { posts: await storageRepo.getMoments(slug) };
 
   const replyComment: MomentComment = {
     id: `mc_${Date.now()}_bot`,

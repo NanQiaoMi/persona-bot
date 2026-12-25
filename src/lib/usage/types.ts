@@ -51,7 +51,7 @@ export const USAGE_RETENTION_DAYS = 30;
 
 /** 可以单独关闭、限次数的后台任务 */
 export const BACKGROUND_TASKS = [
-  { key: 'moments', label: '自动发朋友圈', off: '关掉后 TA 不再自己发动态，你手动让 TA 发仍然可以' },
+  { key: 'moments', label: '自动发朋友圈和评论', off: '关掉后 TA 不再自己发动态，对你发的也只点赞不评论' },
   { key: 'world', label: '归纳世界设定', off: '关掉后只用本机规则归纳，认得少一些' },
   { key: 'memory', label: '定期整理记忆', off: '关掉后只用本机规则整理，学得慢一些' },
   { key: 'photoNote', label: '记住你发的照片', off: '关掉后 TA 只在你刚发时看得到照片，过后不记得拍了什么' },

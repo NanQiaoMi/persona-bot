@@ -25,6 +25,7 @@ const KINDS: Record<string, [label: string, effect: string]> = {
   'spec.json': ['性格与说话习惯', '学到的习惯暂时不起作用'],
   'memory-state.json': ['聊天摘要与待关心的事', '会随着聊天重新积累'],
   'moments.json': ['朋友圈', '以前的动态可能看不到了'],
+  'my-moments.json': ['你发的朋友圈', '以前发的可能看不到了'],
   'assets.json': ['场景素材', '保存过的素材可能看不到了'],
   'world.json': ['世界设定', '会随着聊天重新归纳'],
   'dates.json': ['日子与提醒', '记下的提醒和生日暂时不会响，请重新添加'],

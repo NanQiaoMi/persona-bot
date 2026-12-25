@@ -40,6 +40,7 @@ import {
   DailyLifeState,
   GroupChat,
   MomentPost,
+  MyMoment,
   PersonaEmotionSnapshot,
   PersonaMode,
   PersonaRecord,
@@ -1671,6 +1672,25 @@ export class UnifiedStorageRepository {
       const current = await this.getMoments(safeSlug);
       const next = await mutator(current);
       return this.saveMoments(safeSlug, next);
+    });
+  }
+
+  async getMyMoments(): Promise<MyMoment[]> {
+    const parsed = await readJsonSafe<MyMoment[]>(path.join(this.dataDir, 'my-moments.json'), []);
+    return Array.isArray(parsed) ? parsed : [];
+  }
+
+  /** mutator 原样返回同一个数组表示不用保存 */
+  async updateMyMoments(mutator: (current: MyMoment[]) => MyMoment[]): Promise<void> {
+    await this.withLock('my-moments', async () => {
+      const file = path.join(this.dataDir, 'my-moments.json');
+      // 读不了就停下，不能用空的盖掉你发过的
+      const parsed = await readJsonSafe<MyMoment[]>(file, [], { strict: true });
+      const current = Array.isArray(parsed) ? parsed : [];
+      const next = mutator(current);
+      if (next === current) return;
+      await fs.mkdir(this.dataDir, { recursive: true });
+      await writeFileAtomic(file, JSON.stringify(next, null, 2), 'utf-8');
     });
   }
 
