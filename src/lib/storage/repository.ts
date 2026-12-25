@@ -5,6 +5,7 @@ import { memoryKey } from '@/lib/persona/memory-lifecycle';
 import { decryptSecret, encryptSecret } from '@/lib/auth/crypto';
 import { listDamagedFiles, type DamagedFile } from '@/lib/storage/damaged-files';
 import { messagePreviewText } from '@/lib/chat/preview';
+import { EMBEDDED_IMAGE_MARK, embedUserPhoto, externalizePhotos } from '@/lib/media/user-photo';
 import type { PersonaDate } from '@/lib/persona/dates';
 import type { OutreachState } from '@/lib/proactive/scheduler';
 import {
@@ -17,6 +18,7 @@ import {
   restoreCleared,
   type ClearedHistory,
   setAsideHistory,
+  externalizeArchivedPhotos,
 } from '@/lib/storage/history-archive';
 import {
   BUILTIN_PRESET_SCENE_ASSETS,
@@ -301,11 +303,12 @@ async function writeRecentMessages(
   limit: number
 ): Promise<void> {
   await fs.mkdir(dir, { recursive: true });
-  let keep = messages;
-  if (messages.length > limit) {
+  const all = await externalizePhotos(messages);
+  let keep = all;
+  if (all.length > limit) {
     try {
-      await appendToArchive(dir, messages.slice(0, -limit));
-      keep = messages.slice(-limit);
+      await appendToArchive(dir, all.slice(0, -limit));
+      keep = all.slice(-limit);
     } catch (err) {
       console.error('[storage] 旧聊天归档失败，暂时全部留在主文件：', err);
     }
@@ -987,7 +990,7 @@ export class UnifiedStorageRepository {
       path.join(dir, 'conversations.json'),
       []
     );
-    return limit > 0 ? messages.slice(-limit) : messages;
+    return externalizePhotos(limit > 0 ? messages.slice(-limit) : messages);
   }
 
   private async writeConversationFile(slug: string, messages: ConversationMessage[]): Promise<void> {
@@ -1057,10 +1060,41 @@ export class UnifiedStorageRepository {
     return purged;
   }
 
+  /**
+   * 旧版把你发的照片整张写在聊天文件里：转存成文件，聊天里只留地址。
+   * 照片先真正落盘再改聊天文件，中途断电下次接着做；存不了的保持原样。返回改了几个文件。
+   */
+  async externalizeStoredPhotos(): Promise<number> {
+    let changed = 0;
+    const sweep = async (root: string, lock: string) => {
+      const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
+      for (const e of entries) {
+        if (!e.isDirectory()) continue;
+        const dir = path.join(root, e.name);
+        await this.withLock(`${lock}:${e.name}`, async () => {
+          const file = path.join(dir, 'conversations.json');
+          const raw = await readTextSafe(file);
+          if (raw.includes(EMBEDDED_IMAGE_MARK)) {
+            const messages = await readJsonSafe<ConversationMessage[]>(file, []);
+            const next = Array.isArray(messages) ? await externalizePhotos(messages) : messages;
+            if (next !== messages) {
+              await writeFileAtomic(file, JSON.stringify(next, null, 2), 'utf-8');
+              changed += 1;
+            }
+          }
+          changed += await externalizeArchivedPhotos(dir);
+        });
+      }
+    };
+    await sweep(this.baseDir, 'conv');
+    await sweep(this.getGroupsDir(), 'group-conv');
+    return changed;
+  }
+
   /** 完整聊天记录（归档 + 最近），按先后顺序 */
   async getFullConversation(slug: string): Promise<ConversationMessage[]> {
     return this.withLock(`conv:${sanitizeSlug(slug)}`, async () =>
-      joinHistory(await readArchive(this.getPersonaDir(slug)), await this.getConversation(slug, 0))
+      joinHistory(await externalizePhotos(await readArchive(this.getPersonaDir(slug))), await this.getConversation(slug, 0))
     );
   }
 
@@ -1285,7 +1319,15 @@ export class UnifiedStorageRepository {
       if (bytes > BUNDLE_CHAT_MAX_BYTES) break;
       start -= 1;
     }
+    // 照片是单独的文件，装回消息里才能带到别的电脑；同样从最新的往前装，剩余体积装不下的只留地址
     const conversations = full.slice(start);
+    for (let i = conversations.length - 1; i >= 0; i -= 1) {
+      const embedded = await embedUserPhoto(conversations[i].imageUrl);
+      if (!embedded) continue;
+      if (bytes + embedded.length > BUNDLE_CHAT_MAX_BYTES) break;
+      bytes += embedded.length;
+      conversations[i] = { ...conversations[i], imageUrl: embedded };
+    }
 
     return {
       schemaVersion: 1,
@@ -1854,7 +1896,7 @@ export class UnifiedStorageRepository {
       []
     );
     const list = Array.isArray(messages) ? messages : [];
-    return limit > 0 ? list.slice(-limit) : list;
+    return externalizePhotos(limit > 0 ? list.slice(-limit) : list);
   }
 
   private async writeGroupConversationFile(id: string, messages: ConversationMessage[]): Promise<void> {
@@ -1892,7 +1934,7 @@ export class UnifiedStorageRepository {
   /** 完整群聊记录（归档 + 最近），按先后顺序 */
   async getFullGroupConversation(id: string): Promise<ConversationMessage[]> {
     return this.withLock(`group-conv:${sanitizeSlug(id)}`, async () =>
-      joinHistory(await readArchive(this.getGroupDir(id)), await this.getGroupConversation(id, 0))
+      joinHistory(await externalizePhotos(await readArchive(this.getGroupDir(id))), await this.getGroupConversation(id, 0))
     );
   }
 

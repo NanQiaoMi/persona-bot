@@ -12,6 +12,7 @@ import {
   InvalidJsonBodyError,
   readJsonWithLimit,
 } from '@/lib/http/body-limit';
+import { externalizePhotos } from '@/lib/media/user-photo';
 import { enqueueNewMediaCards } from '@/lib/media/media-jobs';
 import { parseQuote } from '@/lib/chat/quote';
 import { EditNotAppliedError, type EditTarget } from '@/lib/chat/edit-turn';
@@ -274,7 +275,8 @@ export async function POST(request: Request) {
       if (!validation.ok) {
         return jsonErrorResponse(400, 'INVALID_INPUT', validation.message, false);
       }
-      normalizedMessages = validation.messages;
+      // 还开着的旧页面会把整张图嵌在消息里发来：先存成文件
+      normalizedMessages = await externalizePhotos(validation.messages);
     }
     if (body.editOf !== undefined) {
       const last = normalizedMessages[normalizedMessages.length - 1];
