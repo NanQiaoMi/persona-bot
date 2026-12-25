@@ -96,7 +96,8 @@ describe('谁来互动、什么时候', () => {
   });
 
   it('等评论的时候你删了这条：不会又冒出来', async () => {
-    const p = await publishMyMoment({ content: '发错了', visibleTo: 'all' }, { random: eager });
+    // 两个人都是来评论的；要是有只点赞的人，作息排在前面时会先点上赞
+    const p = await publishMyMoment({ content: '发错了', visibleTo: ['xia-you', 'lu-xi'] }, { random: eager });
     write = async () => { await deleteMyMoment(p.id); return '哈哈'; };
     expect(await runDueReactions(LATER())).toEqual([]);
     expect(await storageRepo.getMyMoments()).toEqual([]);

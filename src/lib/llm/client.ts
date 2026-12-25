@@ -73,8 +73,16 @@ export function messagesText(messages: Array<{ content: ChatMessage['content'] }
     .join('\n');
 }
 
+class LlmHttpError extends Error {
+  constructor(public readonly status: number) {
+    super(`LLM HTTP ${status}`);
+  }
+}
+/** 网关一时忙不过来：等一下再试一次，否则整理记忆这类后台任务会直接退回本机规则 */
+const RETRYABLE = new Set([429, 502, 503, 504]);
+
 /**
- * 非流式对话补全，返回 message.content（失败抛错，由调用方决定兜底）
+ * 非流式对话补全，返回 message.content（一时忙的重试一次；仍失败则抛错，由调用方决定兜底）
  */
 export async function chatCompletion(
   config: LlmConfig,
@@ -100,7 +108,7 @@ export async function chatCompletion(
     payload.max_tokens = options.maxTokens;
   }
   const meta = { purpose: options.purpose, kind: 'text' as const, model: config.model, background: options.background };
-  return meterCall(meta, async (report) => {
+  const ask = () => meterCall(meta, async (report) => {
     report({ inputText: messagesText(messages) });
     const res = await fetch(config.endpoint, {
       method: 'POST',
@@ -110,13 +118,21 @@ export async function chatCompletion(
         ? AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs ?? 30000)])
         : AbortSignal.timeout(options.timeoutMs ?? 30000),
     });
-    if (!res.ok) throw new Error(`LLM HTTP ${res.status}`);
+    if (!res.ok) throw new LlmHttpError(res.status);
     const json = await res.json();
     const content = json?.choices?.[0]?.message?.content;
     const text = typeof content === 'string' ? content : '';
     report({ outputText: text, usage: json?.usage });
     return text;
   });
+  try {
+    return await ask();
+  } catch (err) {
+    if (!(err instanceof LlmHttpError) || !RETRYABLE.has(err.status) || options.signal?.aborted) throw err;
+    await new Promise((resolve) => setTimeout(resolve, process.env.VITEST ? 5 : 800));
+    if (options.signal?.aborted) throw err;
+    return ask();
+  }
 }
 
 /**

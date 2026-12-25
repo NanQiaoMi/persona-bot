@@ -175,6 +175,8 @@ describe('给模型的说明与界面输入', () => {
     expect(buildDatesDirective(quiet, '你要提醒我什么来着', NOW)).toContain('吃药');
     const c = capture('明天8点提醒我吃药');
     expect(buildDatesDirective(c, '明天8点提醒我吃药', NOW)).toContain('明天 8:00「吃药」');
+    // 真模型曾一边答应一边说「我不能主动提醒，你设个闹钟」
+    expect(buildDatesDirective(c, '明天8点提醒我吃药', NOW)).toContain('到点会真的由你发消息过去');
     expect(buildDatesDirective({ dates: [yearly(12, 24)], added: [], removed: [] }, '早', NOW)).toContain('今天是');
     expect(buildDatesDirective({ dates: [yearly(12, 26)], added: [], removed: [] }, '早', NOW)).toContain('还有 2 天');
     expect(buildDatesDirective(capture('记得提醒我吃药'), '记得提醒我吃药', NOW)).toContain('没说清时间');

@@ -379,6 +379,10 @@ export function splitLiveBursts(rawText: string): string[] {
     .replace(/[【】]+(?=[。！？!?~～\s]*$)/g, '');
 
   return stripMarkupTags(withoutTags)
+    // 引用标记去掉后剩下的空壳「[Cite: ]」
+    .replace(/\[\s*cite\s*[:：]\s*\]/gi, '')
+    // 加粗的卡片标记去掉后会剩下只有星号的一行
+    .replace(/^[ \t]*\*{2,}[ \t]*$/gm, '')
     // 模型偶尔写成「[ BURST ]」「【BURST】」，同样视为分条标记
     .split(/[\[【]\s*BURST\s*[\]】]/gi)
     .map((segment) =>
@@ -861,15 +865,30 @@ function buildPageCardIfRelevant(
 /**
  * 从兼容 OpenAI/xAI/DeepSeek 的上游接口完整缓冲拉取回复（避免生硬半截跳字，配合后端假流式匀速吐泡）
  */
+/** 正文之前的空白、内心戏和心情等标记 */
+const LEADING_TAGS = /^(?:\s+|<thought>[\s\S]*?<\/thought>|\[(?:MOOD|AFFECT|EARLY)[^\]]*\])+/i;
+
 /**
  * 合并上游流式片段。部分网关在长回复（尤其是联网检索后）会把「从头或从段首开始的完整快照」
  * 当成增量重发，直接拼接会让同一段话重复出现几十遍。
- * 规则：新片段如果以已有文本的某个结尾部分（至少 10 个字）开头，说明是快照，从重叠处接上而不是追加。
+ * 规则：新片段如果以已有文本的某个结尾部分（至少 10 个字）开头，说明是快照，从重叠处接上而不是追加；
+ * 和已有文本开头相同（至少 12 个字）的是整段快照：已经有了就忽略，否则换成它。快照之间会夹着「哇」「<」这类重发的短片段，结尾已经对不上了。
  */
 export function mergeStreamDelta(current: string, delta: string): string {
   if (!delta) return current;
   if (!current) return delta;
   const MIN_OVERLAP = 10;
+  /** 比 <thought> 长，免得只是都以内心戏开头就被当成快照 */
+  const MIN_HEAD = 12;
+  // 快照的开头可能多出或少了空行、心情标记，跳过这些再比
+  const lead = (text: string) => text.match(LEADING_TAGS)?.[0] ?? '';
+  const compact = (text: string) => text.slice(lead(text).length).replace(/\s+/g, '');
+  const had = compact(current);
+  const got = compact(delta);
+  if (Math.min(had.length, got.length) >= MIN_HEAD && got.startsWith(had.slice(0, MIN_HEAD))) {
+    if (had.startsWith(got)) return current;
+    if (got.length >= had.length * 0.4) return lead(delta).trim() ? delta : lead(current) + delta.trimStart();
+  }
   const candidates = delta === delta.trimStart() ? [delta] : [delta, delta.trimStart()];
   for (const d of candidates) {
     if (d.length < MIN_OVERLAP) continue;

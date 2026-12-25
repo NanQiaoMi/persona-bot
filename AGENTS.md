@@ -44,6 +44,7 @@ npm test               # 运行 Vitest 自动化测试
 npm run eval:persona   # 运行离线人格回归评分
 npm run eval:persona:live -- --offline   # 运行 15 场景灵魂对抗评测（去掉 --offline 连本地/云端 LLM）
 npm run eval:distill -- --offline        # 运行蒸馏还原度纯规则评测
+npm run eval:checkup -- --list           # 真模型体检（合成聊天、只连本机网关；会消耗调用，跑之前先问用户）
 npm run build          # 验证 Next.js 生产构建
 ```
 
