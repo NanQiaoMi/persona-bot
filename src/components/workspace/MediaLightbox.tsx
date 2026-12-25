@@ -24,14 +24,14 @@ function clampScale(value: number) {
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
 }
 
-/** 从 URL / MIME 里猜一个下载用的扩展名 */
+/** 下载用的扩展名：先看真实格式（压缩过的旧图地址仍是 .png），再看 URL */
 function extensionOf(url: string, mime?: string) {
-  const match = url.match(/\.(png|jpe?g|webp|gif)(?:[?#]|$)/i);
-  if (match) return match[1].toLowerCase().replace("jpeg", "jpg");
+  if (mime?.includes("png")) return "png";
   if (mime?.includes("jpeg")) return "jpg";
   if (mime?.includes("webp")) return "webp";
   if (mime?.includes("gif")) return "gif";
-  return "png";
+  const match = url.match(/\.(png|jpe?g|webp|gif)(?:[?#]|$)/i);
+  return match ? match[1].toLowerCase().replace("jpeg", "jpg") : "png";
 }
 
 function downloadStamp() {

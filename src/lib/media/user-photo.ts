@@ -6,6 +6,7 @@
  */
 import crypto from 'crypto';
 import { fs, path } from '@/lib/node-io';
+import { imageExtOf } from './image-format';
 import { GENERATED_MEDIA_DIR } from './media-dir';
 
 const USER_PHOTO_RE = /^user_[0-9a-f]{32}\.(png|jpg|webp)$/;
@@ -16,18 +17,9 @@ export const EMBEDDED_IMAGE_MARK = 'data:image/';
 
 export const isUserPhotoFile = (name: string) => USER_PHOTO_RE.test(name);
 
-/** 按文件头认格式，不信扩展名和声明的类型 */
-function photoExt(data: Buffer): 'png' | 'jpg' | 'webp' | null {
-  if (data.length < 12) return null;
-  if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
-  if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'jpg';
-  if (data.toString('latin1', 0, 4) === 'RIFF' && data.toString('latin1', 8, 12) === 'WEBP') return 'webp';
-  return null;
-}
-
 /** 存一张照片，返回地址；不是 PNG / JPG / WebP 时返回 null。返回时文件已经真正写进磁盘 */
 export async function saveUserPhoto(data: Buffer): Promise<string | null> {
-  const ext = photoExt(data);
+  const ext = imageExtOf(data);
   if (!ext) return null;
   const name = `user_${crypto.createHash('sha256').update(data).digest('hex').slice(0, 32)}.${ext}`;
   const target = path.join(GENERATED_MEDIA_DIR, name);

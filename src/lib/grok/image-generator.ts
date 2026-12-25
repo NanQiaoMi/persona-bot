@@ -2,6 +2,7 @@ import type { UsagePurpose } from '@/lib/usage/types';
 import { meterCall, type CallMeta } from '@/lib/usage/usage-log';
 import { fs, path } from '@/lib/node-io';
 import { GENERATED_MEDIA_DIR } from '@/lib/media/media-dir';
+import { imageExtOf, imageMimeOf, pngToWebp, webpToPng } from '@/lib/media/image-format';
 import { ensureThumbnail } from '@/lib/media/thumbnails';
 import {
   LOCAL_CHAT_MODELS,
@@ -145,11 +146,9 @@ async function loadReferenceImageBuffer(
     }
     try {
       const fullPath = path.join(GENERATED_MEDIA_DIR, rawName);
-      const buffer = await fs.readFile(fullPath);
-      const ext = normalizeExt(rawName);
-      const mimeType =
-        ext === 'jpg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png';
-      return { buffer, filename: rawName, mimeType };
+      const buffer = await webpToPng(await fs.readFile(fullPath));
+      const ext = imageExtOf(buffer) ?? normalizeExt(rawName);
+      return { buffer, filename: rawName.replace(/\.\w+$/, `.${ext}`), mimeType: imageMimeOf(buffer, rawName) };
     } catch {
       return null;
     }
@@ -246,9 +245,11 @@ export async function saveGeneratedMediaBuffer(
   await fs.mkdir(GENERATED_MEDIA_DIR, { recursive: true });
   const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '') || 'media';
   const rand = Math.random().toString(36).slice(2, 8);
-  const filename = `${safePrefix}_${Date.now()}_${rand}.${ext}`;
+  // PNG 存成小得多的 WebP；转不了就存原图
+  const webp = await pngToWebp(buffer);
+  const filename = `${safePrefix}_${Date.now()}_${rand}.${webp ? 'webp' : ext}`;
   const fullPath = path.join(GENERATED_MEDIA_DIR, filename);
-  await fs.writeFile(fullPath, buffer);
+  await fs.writeFile(fullPath, webp ?? buffer);
   // 落盘时顺手生成缩略图，聊天卡片 / 相册第一次打开就是小图；失败不影响原图
   await ensureThumbnail(GENERATED_MEDIA_DIR, filename).catch(() => null);
   return `/api/media/${filename}`;

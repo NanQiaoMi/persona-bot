@@ -18,7 +18,7 @@ export function thumbnailPathFor(mediaDir: string, filename: string): string {
  */
 type SharpFn = (typeof import('sharp'))['default'];
 let sharpLoader: Promise<SharpFn | null> | null = null;
-function loadSharp() {
+export function loadSharp() {
   if (!sharpLoader) {
     sharpLoader = import('sharp')
       .then((m) => m.default)

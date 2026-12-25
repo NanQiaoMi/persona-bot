@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { BodyTooLargeError, InvalidJsonBodyError, readJsonWithLimit } from '@/lib/http/body-limit';
-import { getMediaUsage, restoreMedia, trashMedia } from '@/lib/media/media-cleanup';
+import { getMediaUsage, restoreMedia, restoreOriginals, trashMedia } from '@/lib/media/media-cleanup';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,10 +22,12 @@ export async function POST(request: Request) {
     if (!Array.isArray(names) || !names.every((n): n is string => typeof n === 'string')) {
       return NextResponse.json({ success: false, error: '缺少文件列表' }, { status: 400 });
     }
-    if (body?.action !== 'trash' && body?.action !== 'restore') {
+    const actions = new Map([['trash', trashMedia], ['restore', restoreMedia], ['restore-originals', restoreOriginals]]);
+    const act = actions.get(String(body?.action));
+    if (!act) {
       return NextResponse.json({ success: false, error: '不支持的操作' }, { status: 400 });
     }
-    const done = body.action === 'trash' ? await trashMedia(names) : await restoreMedia(names);
+    const done = await act(names);
     return NextResponse.json({ success: true, done, usage: await getMediaUsage() });
   } catch (error) {
     if (error instanceof BodyTooLargeError || error instanceof InvalidJsonBodyError) {
