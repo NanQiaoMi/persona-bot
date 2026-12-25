@@ -4,11 +4,12 @@
  */
 const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
-/** 引文确实出自你说过的话。允许连着引几句、用省略号跳过中间；太短的只有整条消息就是它时才算 */
+/** 引文确实出自你说过的话。允许连着引几句、换行或用省略号跳过中间；太短的只有整条消息就是它时才算 */
 export function isUserQuote(quote: string, userMessages: string[]): boolean {
   const said = userMessages.map(plain);
   const all = said.join('');
-  const parts = quote.split(/…+|\.{3,}/).map(plain).filter(Boolean);
+  // 模型常把聊天记录里的说话人标签「用户:」一起抄下来
+  const parts = quote.replace(/用户\s*[:：]/g, '').split(/…+|\.{3,}|\n/).map(plain).filter(Boolean);
   return parts.length > 0 && parts.every((part) => (part.length >= 4 ? all.includes(part) : said.includes(part)));
 }
 

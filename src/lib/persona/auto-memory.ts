@@ -4,6 +4,9 @@ import { storageRepo } from '@/lib/storage/repository';
 
 const AUTO_MEMORY_HEADING = '## 4. 对话自动沉淀的长期记忆';
 
+/** 「不过敏」「过敏吗」「过敏的人」都不是在说自己过敏 */
+const NOT_ALLERGY = /不(?:会|再|怎么)?过敏|过敏(?:吗|么|没|的人)/;
+
 /**
  * 从用户单轮发言中精准识别值得跨天记住的长期信息（偏好、近期日程、个人状态等），过滤闲聊噪声
  */
@@ -26,10 +29,16 @@ export function extractMemorableFactFromTurn(
   );
   if (prefMatch?.[1]) {
     const val = prefMatch[1].trim().replace(/^[，,\s]+/, '');
-    if (val.length >= 4 && !/发张|照片|表情包|靴子/.test(val)) {
+    if (val.length >= 4 && !/发张|照片|表情包|靴子/.test(val) && !NOT_ALLERGY.test(val)) {
       return `偏好习惯：${val}`;
     }
   }
+
+  // 过敏很要紧，不能指望模型每次都记得；只认说自己的，问句、否定和说别人的不算
+  const allergy = clean.match(
+    /(?:^|[，,。.!！?？\s])(?:其实|而且|不过|但是?|还有)?((?:我)?(?:从小|一直|平时|好像)?(?:就|也)?对[^，,。！？\s你他她它]{1,10}过敏)(?![?？])/
+  );
+  if (allergy && !NOT_ALLERGY.test(clean.slice(clean.indexOf(allergy[1])))) return `偏好习惯：${allergy[1]}`;
 
   const planMatch = clean.match(
     /(?:^|[，,。.!?\s我])((?:明天|后天|大后天|下周[一二三四五六日天]?|这周末|周末|今晚|今早|待会|过几天|下个月|月底)(?:要|得|去|有|打算|准备|安排了)[^，。！？\n]{2,36})/
