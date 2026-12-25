@@ -2,6 +2,7 @@ import { fs, path } from '@/lib/node-io';
 import { autoBackupDir, runAutoBackupIfDue } from '@/lib/backup/auto-backup';
 import { backupWorkDir, purgeExpiredBackupData } from '@/lib/backup/backup';
 import { GENERATED_MEDIA_DIR } from '@/lib/grok/image-generator';
+import { isUserPhotoFile } from '@/lib/media/user-photo';
 import { SAFE_MEDIA_FILENAME_RE, ensureThumbnail, thumbnailPathFor } from '@/lib/media/thumbnails';
 import { purgeOldUsage } from '@/lib/usage/usage-log';
 import { resolveDataRoot, storageRepo } from '@/lib/storage/repository';
@@ -19,6 +20,8 @@ export interface MediaFileInfo {
 export interface TrashedMediaInfo extends MediaFileInfo {
   /** 自动彻底删除的时间（毫秒时间戳） */
   deleteAt: number;
+  /** 压缩前的原图：同名的压缩版还在用着 */
+  original: boolean;
 }
 export interface MediaUsage {
   total: { count: number; bytes: number };
@@ -37,7 +40,7 @@ function isMissing(err: unknown): boolean {
   return (err as NodeJS.ErrnoException)?.code === 'ENOENT';
 }
 
-async function listMedia(): Promise<Array<MediaFileInfo & { mtimeMs: number }>> {
+export async function listMedia(): Promise<Array<MediaFileInfo & { mtimeMs: number }>> {
   const names = await fs.readdir(GENERATED_MEDIA_DIR).catch((err) => {
     if (isMissing(err)) return [];
     throw err;
@@ -66,7 +69,15 @@ async function listTrash(): Promise<TrashEntry[]> {
       if (!match || !SAFE_MEDIA_FILENAME_RE.test(match[2])) return null;
       const stat = await fs.stat(path.join(trashDir(), file)).catch(() => null);
       if (!stat?.isFile()) return null;
-      return { file, name: match[2], bytes: stat.size, deleteAt: Number(match[1]) + TRASH_RETENTION_MS };
+      const live = await fs.access(path.join(GENERATED_MEDIA_DIR, match[2])).then(() => true, () => false);
+      return {
+        file,
+        name: match[2],
+        bytes: stat.size,
+        deleteAt: Number(match[1]) + TRASH_RETENTION_MS,
+        // 你发的照片从不压缩；同名并存只说明同一张又发了一次
+        original: live && !isUserPhotoFile(match[2]),
+      };
     })
   );
   return entries.filter((e) => e !== null).sort((a, b) => a.deleteAt - b.deleteAt);
@@ -138,8 +149,14 @@ export async function getMediaUsage(nowMs = Date.now()): Promise<MediaUsage> {
   return {
     total: { count: media.length, bytes: media.reduce((sum, f) => sum + f.bytes, 0) },
     candidates: await findCandidates(media, nowMs),
-    trash: trash.map(({ name, bytes, deleteAt }) => ({ name, bytes, deleteAt })),
+    trash: trash.map(({ name, bytes, deleteAt, original }) => ({ name, bytes, deleteAt, original })),
   };
+}
+
+/** 把一张图的原图留一份在回收目录，原来的位置不动；随后由压缩版替换 */
+export async function linkIntoTrash(name: string, nowMs = Date.now()): Promise<void> {
+  await fs.mkdir(trashDir(), { recursive: true });
+  await fs.link(path.join(GENERATED_MEDIA_DIR, name), path.join(trashDir(), `${nowMs}__${name}`));
 }
 
 /** 移入回收目录。动手前重新查一遍引用：页面打开期间又被用上的图不会动 */
@@ -181,7 +198,21 @@ export async function restoreMedia(names: string[]): Promise<string[]> {
   const wanted = new Set(names);
   const restored: string[] = [];
   for (const entry of await listTrash()) {
-    if (wanted.has(entry.name) && (await restoreEntry(entry))) restored.push(entry.name);
+    if (wanted.has(entry.name) && !entry.original && (await restoreEntry(entry))) restored.push(entry.name);
+  }
+  return restored;
+}
+
+/** 用压缩前的原图换回压缩版。整份替换，中途不会缺图 */
+export async function restoreOriginals(names: string[]): Promise<string[]> {
+  const wanted = new Set(names);
+  const restored: string[] = [];
+  for (const entry of await listTrash()) {
+    if (!entry.original || !wanted.has(entry.name)) continue;
+    await storageRepo.withLock(`media:${entry.name}`, () =>
+      fs.rename(path.join(trashDir(), entry.file), path.join(GENERATED_MEDIA_DIR, entry.name))
+    );
+    restored.push(entry.name);
   }
   return restored;
 }
@@ -200,7 +231,7 @@ export async function sweepMediaTrash(
       restored.push(entry.name);
     } else if (nowMs >= entry.deleteAt) {
       await fs.rm(path.join(trashDir(), entry.file), { force: true });
-      await fs.rm(thumbnailPathFor(GENERATED_MEDIA_DIR, entry.name), { force: true });
+      if (!entry.original) await fs.rm(thumbnailPathFor(GENERATED_MEDIA_DIR, entry.name), { force: true });
       deleted.push(entry.name);
     }
   }

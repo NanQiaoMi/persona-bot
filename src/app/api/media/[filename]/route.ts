@@ -1,18 +1,12 @@
 import { fs, path } from '@/lib/node-io';
 import { NextResponse } from 'next/server';
 import { GENERATED_MEDIA_DIR } from '@/lib/grok/image-generator';
+import { imageMimeOf } from '@/lib/media/image-format';
 import { SAFE_MEDIA_FILENAME_RE, ensureThumbnail } from '@/lib/media/thumbnails';
 
 export const dynamic = 'force-dynamic';
 
 const CACHE_HEADER = 'private, max-age=3600';
-
-function contentTypeOf(filename: string): string {
-  const ext = path.extname(filename).toLowerCase();
-  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
-  if (ext === '.webp') return 'image/webp';
-  return 'image/png';
-}
 
 export async function GET(
   request: Request,
@@ -45,7 +39,7 @@ export async function GET(
     const buffer = await fs.readFile(targetPath);
     return new Response(new Uint8Array(buffer), {
       status: 200,
-      headers: { 'Content-Type': contentTypeOf(filename), 'Cache-Control': CACHE_HEADER },
+      headers: { 'Content-Type': imageMimeOf(buffer, filename), 'Cache-Control': CACHE_HEADER },
     });
   } catch {
     return NextResponse.json({ error: 'Media not found' }, { status: 404 });

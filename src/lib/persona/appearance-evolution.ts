@@ -1,5 +1,6 @@
 import { fs, path } from '@/lib/node-io';
 import { GENERATED_MEDIA_DIR } from '@/lib/grok/image-generator';
+import { imageMimeOf } from '@/lib/media/image-format';
 import { chatCompletion, resolveLlmConfig } from '@/lib/llm/client';
 import { RuntimeSettings } from '@/lib/storage/types';
 
@@ -38,14 +39,7 @@ export async function loadLocalImageAsDataUrl(
     try {
       const fullPath = path.join(GENERATED_MEDIA_DIR, rawName);
       const buffer = await fs.readFile(fullPath);
-      const lower = rawName.toLowerCase();
-      const mimeType =
-        lower.endsWith('.jpg') || lower.endsWith('.jpeg')
-          ? 'image/jpeg'
-          : lower.endsWith('.webp')
-            ? 'image/webp'
-            : 'image/png';
-      return `data:${mimeType};base64,${buffer.toString('base64')}`;
+      return `data:${imageMimeOf(buffer, rawName)};base64,${buffer.toString('base64')}`;
     } catch {
       return null;
     }

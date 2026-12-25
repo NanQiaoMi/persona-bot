@@ -19,7 +19,7 @@ PersonaBot 是一个将**真实聊天记录蒸馏人物灵魂（五层人格 + �
 - `src/components/` — UI 组件（`workspace/` 三栏工作台含 `PersonaTuningPanel` 性格脾气调音台、`persona/` 蒸馏向导、`settings/` 模型配置舱）
 - `src/lib/storage/` — 统一存储仓储层（本地结构化文件 + 快照回滚与灵魂包导入导出 + 内置标杆角色自动初始化）
 - `src/lib/backup/` — 整体备份与恢复（自带 tar 读写、校验、整目录替换与 7 天内撤回），以及每周自动备份 (`auto-backup.ts`)
-- `src/lib/media/` — 图片：你发的照片单独存成 `user_*` 文件，聊天里只留地址 (`user-photo.ts`，备份总会带上)；回复后用一句话记下拍了什么 (`photo-note.ts`，存在消息的 `photoNote` 上)；缩略图与回收清理
+- `src/lib/media/` — 图片：你发的照片单独存成 `user_*` 文件，聊天里只留地址 (`user-photo.ts`，备份总会带上)；回复后用一句话记下拍了什么 (`photo-note.ts`，存在消息的 `photoNote` 上)；新图存成 WebP，`compact-media.ts` 原位压缩已有图片（文件名不变，所以判断格式一律用 `image-format.ts` 看文件头，不看扩展名）；缩略图与回收清理
 - `src/lib/chat/` — 单聊与群聊共用的聊天逻辑：完整记录翻页与搜索、停止与切换同步、改了重发 (`edit-turn.ts`)、收藏 (`favorites.ts`，标记存在消息的 `favoritedAt` 上，不另存清单)
 - `src/lib/group/` — 群聊：发言调度、自发闲聊、未读与长期记忆 (`group-memory.ts`，每群一份摘要存在 `groups/<id>/memory-state.json`，不与单聊互通)
 - `src/lib/ui/read-aloud.ts` — 朗读：只用浏览器自带语音合成，声音与语速按角色存在当前浏览器；新消息实时到达处调用 `readNewMessage`，加载旧记录不调用
