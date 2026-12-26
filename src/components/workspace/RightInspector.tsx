@@ -52,6 +52,7 @@ interface RightInspectorProps {
   onTriggerProactive: (hoursIdle?: number) => Promise<void>;
   onRefreshPersona?: () => Promise<void>;
   onPersonaUpdated: (persona: PersonaRecord) => void;
+  onOpenMessage: (messageId: string) => void;
   isRefiningReference?: boolean;
   refineReferenceNotice?: string | null;
   latestGrowthNotice?: string | null;
@@ -82,6 +83,7 @@ function RightInspector({
   onTriggerProactive,
   onRefreshPersona,
   onPersonaUpdated,
+  onOpenMessage,
   isRefiningReference = false,
   refineReferenceNotice = null,
   latestGrowthNotice = null,
@@ -1160,6 +1162,7 @@ function RightInspector({
                   persona={persona}
                   onPersonaUpdated={onPersonaUpdated}
                   onSaveAll={(memoriesMd) => onSavePersonaPatch({ memoriesMd })}
+                  onOpenMessage={onOpenMessage}
                 />
 
                 {/* Local Corpus Append & Management */}
@@ -1518,6 +1521,7 @@ function RightInspector({
                 slug={persona.slug}
                 refreshKey={persona.updatedAt}
                 onChanged={onRefreshPersona}
+                onOpenMessage={onOpenMessage}
               />
             )}
 

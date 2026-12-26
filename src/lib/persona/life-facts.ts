@@ -56,7 +56,7 @@ const NOT_YET = /没有|还没|并没|不是|又不|不想|不会|不用|别/;
 
 /** 最多取两件；内容是原话，连同后半句一起留下，免得丢了上下文 */
 export function extractLifeFacts(userText: string): string[] {
-  const text = userText.replace(/\s+/g, ' ').trim();
+  const text = userText.replace(/[^\S\n]+/g, ' ').trim();
   if (text.length < 4 || text.length > 400) return [];
   const facts: string[] = [];
   for (const [sentence] of text.matchAll(/[^。！!？?\n；;~～]+[。！!？?；;~～]*/g)) {

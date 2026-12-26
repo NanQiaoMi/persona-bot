@@ -57,12 +57,20 @@ export interface PersonaTraitsSpec {
   source: 'llm' | 'heuristic';
 }
 
+/** 一条记忆的出处：你当时的原话，以及它在单聊里的消息编号（找不到时只有原话） */
+export interface MemorySource {
+  quote: string;
+  messageId?: string;
+}
+
 export interface MemoryStat {
   importance: number;
   recallCount: number;
   lastRecalledAt?: string;
   /** 你标为重要：不会被淘汰，放不下时也优先留给 TA 看 */
   pinned?: boolean;
+  /** 旧记忆和自己写的没有 */
+  source?: MemorySource;
 }
 
 /** 你删掉或改掉的记忆：自动整理不会再写回来 */

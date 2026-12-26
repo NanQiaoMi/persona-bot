@@ -13,10 +13,12 @@ interface Props {
   persona: PersonaRecord;
   onPersonaUpdated: (persona: PersonaRecord) => void;
   onSaveAll: (memoriesMd: string) => Promise<void>;
+  /** 打开聊天记录并定位到这条消息 */
+  onOpenMessage: (messageId: string) => void;
 }
 
 /** 资料库「记忆」：逐条查看和管理，整篇编辑作为高级入口保留 */
-export default function MemoriesPanel({ persona, onPersonaUpdated, onSaveAll }: Props) {
+export default function MemoriesPanel({ persona, onPersonaUpdated, onSaveAll, onOpenMessage }: Props) {
   const [query, setQuery] = useState("");
   const [section, setSection] = useState("");
   const [limit, setLimit] = useState(PAGE);
@@ -200,7 +202,17 @@ export default function MemoriesPanel({ persona, onPersonaUpdated, onSaveAll }: 
                     <div className="text-[10px] text-[var(--text-muted)] mt-0.5 break-words">
                       {[item.label, item.section].filter(Boolean).join(" · ")}
                     </div>
-                    <div className="flex gap-3 mt-1.5">
+                    {item.source && (
+                      <div className="text-[10.5px] text-[var(--text-secondary)] mt-1 break-words line-clamp-2">
+                        你说过：「{item.source.quote}」
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 mt-1.5">
+                      {item.source?.messageId && (
+                        <button type="button" onClick={() => onOpenMessage(item.source!.messageId!)} className={linkClass}>
+                          看原话
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={busy}

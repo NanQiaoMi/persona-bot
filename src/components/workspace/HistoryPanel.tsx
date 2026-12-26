@@ -12,7 +12,7 @@ import QuoteLine from "./QuoteLine";
 interface HistoryPanelProps {
   target: { slug: string } | { groupId: string };
   title: string;
-  /** 打开时直接定位到这条（从收藏跳过来） */
+  /** 打开时直接定位到这条（从收藏或记忆跳过来） */
   initialFocusId?: string;
   /** 恢复一份清空过的聊天，成功返回 true */
   onRestore: (clearedId: string) => Promise<boolean>;

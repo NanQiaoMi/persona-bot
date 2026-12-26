@@ -42,3 +42,18 @@ test('发照片：TA 看得到图，刷新后照片还在', async ({ page }) => 
   await expect(img).toBeVisible();
   await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
 });
+
+test('记忆看得到出处，点一下回到那句聊天', async ({ page }) => {
+  const said = '我下个月搬去成都，工作都谈好了';
+  await open(page, 'xia-you');
+  await chat(page, said);
+  await page.reload();
+  await ready(page);
+  await page.getByTitle('点击滑出/收起角色灵魂状态舱').click();
+  await page.getByRole('button', { name: '资料库', exact: true }).click();
+  await page.getByRole('tab', { name: '记忆' }).click();
+  const item = page.getByRole('listitem').filter({ hasText: `你说过：「${said}」` });
+  await item.getByRole('button', { name: '看原话' }).click();
+  const history = page.getByRole('dialog', { name: '聊天记录' });
+  await expect(history.getByText(said, { exact: true })).toBeInViewport();
+});
