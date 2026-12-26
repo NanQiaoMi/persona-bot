@@ -6,9 +6,11 @@ import {
 import { analyzeUserChatStyle } from '@/lib/persona/style-loop';
 import { evaluateLastTurn } from '@/lib/persona/feedback-signals';
 import { buildForgottenHint, isForgotten } from '@/lib/persona/memory-items';
+import { memoriesWithEvidence } from '@/lib/persona/memory-evidence';
 import {
   addMemoryWithRetention,
   archiveExpiredSchedules,
+  getAutoMemoryLines,
   recordRecall,
 } from '@/lib/persona/memory-lifecycle';
 import {
@@ -258,8 +260,8 @@ export async function consolidatePersonaEvolution(
 
   if (canCallUpstream) {
     try {
-      const transcript = recentMessages
-        .slice(-18)
+      const window = recentMessages.slice(-18);
+      const transcript = window
         .map((m) => `${m.role === 'user' ? '用户' : persona.name}: ${m.content}`)
         .join('\n');
 
@@ -278,7 +280,7 @@ export async function consolidatePersonaEvolution(
       const prompt = `请分析以下最近对话与用户纠偏，同时完成「长期记忆提取」「相处习惯」「对话风格自省改进（去除 AI 味与多余 emoji，${styleTargetHint}）」「温和人格演进与外貌约定提炼」。
 只输出严格 JSON，不要额外解释：
 {
-  "memories": ["简短长期事实或用户偏好（最多 4 条，不要一次性寒暄）"],
+  "memories": [{ "text": "简短长期事实或用户偏好（最多 4 条，不要一次性寒暄）", "quote": "能证明它的用户原话，从「用户:」开头的行里逐字摘抄，不带「用户:」" }],
   "habits": ["角色相处习惯（最多 3 条）"],
   "styleRules": ["对比对方说话方式（平均 ${userStyle.avgCharLength} 字、emoji 频率 ${userStyle.emojiPerMsg}）与你的回复，指出哪句太书面/太像AI/emoji太多，并给出下一轮说话方式改进规则（最多 2 条）"],
   "newPersonalityTags": ["从近期互动自然显现的新性格标签（2~6字中文，最多2个，不与已有标签重复）"],
@@ -301,12 +303,13 @@ export async function consolidatePersonaEvolution(
   "summary": "20字以内的本次整理摘要"
 }
 注意：traitDeltas 仅对本次对话明显体现变化趋势的维度给 [-0.08, 0.08] 之间的微调值，未体现变化填 0 即可。
+注意：memories、habits、userImpression 只写用户在下面「近期对话」里亲口说过或答应过的事。${persona.name} 自己的喜好和经历不算用户的，也不要写成「共同喜欢」；找不到用户原话的就不要写。过敏、忌口、健康、家人、搬家换工作这类重要的事优先写进 memories。
 
 已有性格标签：${currentTagsText}
 已有外貌与画风锚点：${currentAppearanceText}
 
-已有记忆摘要：
-${persona.memoriesMd.slice(-600)}
+以前聊天里记下的（仅供避免重复，不要照抄）：
+${getAutoMemoryLines(persona.memoriesMd).join('\n').slice(-600) || '无'}
 ${buildForgottenHint(persona.spec?.forgotten)}
 最近纠偏记录：
 ${correctionsText || '无'}
@@ -346,7 +349,10 @@ ${transcript}`;
                 .filter((x) => x.length >= 4 && x.length <= 120)
                 .slice(0, max)
             : [];
-        candidateMemories = cleanList(parsed.memories, 5);
+        candidateMemories = cleanList(
+          memoriesWithEvidence(parsed.memories, window.filter((m) => m.role === 'user').map((m) => m.content)),
+          5
+        );
         candidateHabits = cleanList(parsed.habits, 4);
         candidateStyleRules = cleanList(parsed.styleRules, 3);
         if (Array.isArray(parsed.newPersonalityTags)) {
