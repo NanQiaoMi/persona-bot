@@ -148,6 +148,7 @@ npm run dev                            # 启动本地开发服务器 (http://loc
 npm run lint                           # ESLint 静态检查
 npm run typecheck                      # TypeScript 类型检查
 npm test                               # 运行 Vitest 自动化测试
+npm run test:e2e                       # 浏览器检查常用流程（先 build；首次先 npx playwright install --only-shell chromium）
 npm run eval:persona                   # 运行离线人格回归评分
 npm run eval:persona:live -- --offline # 运行 15 场景灵魂对抗评测
 npm run eval:distill -- --offline      # 运行蒸馏还原度纯规则评测
