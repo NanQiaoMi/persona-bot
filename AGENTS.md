@@ -31,6 +31,7 @@ PersonaBot 是一个将**真实聊天记录蒸馏人物灵魂（五层人格 + �
 - `src/lib/emotion/` — PAD 三维情绪状态机、6 原型脾气/4 档关系阶段、时间衰减与好感度引擎
 - `src/lib/parsers/` — 纯 TS 9 格式聊天记录自动识别与解析器（微信留痕/WeChatMsg TXT/CSV、微信单行 TXT、QQ TXT、iMessage TXT、Telegram JSON、通用 JSON、HTML、纯文本「昵称: 内容」）
 - `eval/` 与 `tests/` — 真模型灵魂对抗评测 (`persona-live-eval.ts`)、蒸馏还原度纯规则评测 (`distill-fidelity.ts`) 与 Vitest 自动化测试套件
+- `e2e/` — 浏览器检查（Playwright）：`server.mjs` 起模拟网关、临时数据目录和正式构建的应用，并拦下其他一切外部请求；新用例按角色分文件，免得并行时互相影响
 - `docs/` — 架构文档（`ARCHITECTURE.md`）、演进计划（`PLAN.md`）、决策记录（`DECISIONS.md`）
 
 ## 4. 常用开发与验证命令
@@ -41,6 +42,7 @@ npm run dev:lan        # 允许同一 Wi-Fi 的手机访问（需口令，终端
 npm run lint           # ESLint 静态检查
 npm run typecheck      # TypeScript 类型检查
 npm test               # 运行 Vitest 自动化测试
+npm run test:e2e       # 浏览器检查常用流程（先 npm run build；首次先 npx playwright install --only-shell chromium）
 npm run eval:persona   # 运行离线人格回归评分
 npm run eval:persona:live -- --offline   # 运行 15 场景灵魂对抗评测（去掉 --offline 连本地/云端 LLM）
 npm run eval:distill -- --offline        # 运行蒸馏还原度纯规则评测

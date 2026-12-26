@@ -18,7 +18,8 @@
     "eval:checkup": "npx tsx eval/live-checkup.ts",
     "eval:distill": "npx tsx eval/distill-fidelity.ts",
     "docker:prod": "docker compose up -d",
-    "docker:stop": "docker compose down"
+    "docker:stop": "docker compose down",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "next": "16.5.3",
@@ -27,6 +28,7 @@
     "sharp": "^0.35.6"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
