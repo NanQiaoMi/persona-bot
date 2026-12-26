@@ -102,6 +102,12 @@ export interface PersonaRecord {
 export interface PersonaEvolutionState {
   lastEvolvedUserTurn: number;
   lastEvolvedAt?: string;
+  /** 已经整理到哪条消息（那条消息的时间）；以前的数据没有，按 lastEvolvedAt 算 */
+  reviewedUntil?: string;
+  /** 没整理成时，最早什么时候再试 */
+  retryAt?: string;
+  /** 连续没整理成的次数 */
+  failures?: number;
   /** 上次整理后累计的负面/显式反馈信号数，用于信号驱动触发 */
   pendingSignals?: number;
 }
