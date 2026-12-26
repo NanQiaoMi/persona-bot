@@ -8,6 +8,8 @@ interface GrowthLogPanelProps {
   /** persona 更新时间变化时重新拉取（例如自进化或纠偏后） */
   refreshKey?: string;
   onChanged?: () => Promise<void> | void;
+  /** 打开聊天记录并定位到这条消息 */
+  onOpenMessage: (messageId: string) => void;
 }
 
 interface GrowthData {
@@ -40,7 +42,7 @@ const GROUPS: Array<{ status: LearnedStatus; title: string; hint: string }> = [
 
 const TRIAL_TURNS = 6;
 
-export default function GrowthLogPanel({ slug, refreshKey, onChanged }: GrowthLogPanelProps) {
+export default function GrowthLogPanel({ slug, refreshKey, onChanged, onOpenMessage }: GrowthLogPanelProps) {
   const [data, setData] = useState<GrowthData | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -283,6 +285,9 @@ export default function GrowthLogPanel({ slug, refreshKey, onChanged }: GrowthLo
 
                     {!editing && (
                       <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {item.evidenceMsgIds?.length > 0 && (
+                          <ActionButton onClick={() => onOpenMessage(item.evidenceMsgIds.at(-1)!)}>看原话</ActionButton>
+                        )}
                         {item.status === "retired" ? (
                           <ActionButton disabled={busy} onClick={() => void act(item.id, "restore")}>
                             恢复

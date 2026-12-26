@@ -242,8 +242,8 @@ handleRestoreHistory,
   const [showImport, setShowImport] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [restoreRequest, setRestoreRequest] = useState<RestoreRequest | null>(null);
-  /** 打开着的聊天记录；focus 是从收藏跳过来要定位的那条 */
-  const [showHistory, setShowHistory] = useState<{ focus?: FavoriteItem } | null>(null);
+  /** 打开着的聊天记录；focus 是从收藏或记忆跳过来要定位的那条 */
+  const [showHistory, setShowHistory] = useState<{ focus?: Pick<FavoriteItem, "id" | "target" | "chatTitle"> } | null>(null);
   const [showFavorites, setShowFavorites] = useState(false);
   const [showMyMoments, setShowMyMoments] = useState(false);
   const myMomentsVersion = useMyMomentUpdates(showMyMoments, () => setShowMyMoments(true));
@@ -338,6 +338,9 @@ handleRestoreHistory,
     });
   });
   const inspectorOpenAvatarPicker = useStableCallback(() => setShowAvatarPicker(true));
+  const inspectorOpenMessage = useStableCallback((id: string) => {
+    if (activePersona) setShowHistory({ focus: { id, target: { slug: activePersona.slug }, chatTitle: activePersona.name } });
+  });
   const inspectorClose = useStableCallback(() => setShowInspector(false));
 
   // 从收藏跳过来时用收藏自带的聊天信息：切换还没完成也不会打开成上一个聊天
@@ -516,6 +519,7 @@ handleRestoreHistory,
           onTriggerProactive={inspectorTriggerProactive}
           onRefreshPersona={inspectorRefreshPersona}
           onPersonaUpdated={storePersona}
+          onOpenMessage={inspectorOpenMessage}
           isRefiningReference={Boolean(
             activePersona && refiningRefSlugs[activePersona.slug]
           )}

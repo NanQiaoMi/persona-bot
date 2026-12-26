@@ -26,6 +26,7 @@ import {
 } from '@/lib/persona/presets';
 import {
   ensurePersonaSpec,
+  type ForgottenMemory,
   inferStyleDimension,
   newLearnedId,
   PersonaSpec,
@@ -285,10 +286,15 @@ async function writeFileAtomic(
 /** 主文件里保留的最近条数；更早的在归档里，不会丢 */
 const RECENT_CHAT_LIMIT = 200;
 const RECENT_GROUP_LIMIT = 300;
-function withoutForgotten(spec: PersonaSpec | undefined): PersonaSpec | undefined {
-  if (!spec?.forgotten) return spec;
+/** 导出用：去掉「不要再记」的名单，以及旧版本里那些记忆留下的原话和统计 */
+function withoutForgotten(spec: PersonaSpec | undefined, forgotten: ForgottenMemory[] = []): PersonaSpec | undefined {
+  if (!spec) return spec;
   const rest = { ...spec };
   delete rest.forgotten;
+  if (rest.memoryStats && forgotten.length > 0) {
+    const keys = new Set(forgotten.filter((f) => !f.edited).map((f) => memoryKey(f.text)));
+    rest.memoryStats = Object.fromEntries(Object.entries(rest.memoryStats).filter(([key]) => !keys.has(key)));
+  }
   return rest;
 }
 
@@ -1341,7 +1347,7 @@ export class UnifiedStorageRepository {
       snapshots: snapshots.slice(0, 10).map((snap) => ({
         ...snap,
         memoriesMd: dropForgottenLines(snap.memoriesMd, persona.spec?.forgotten),
-        spec: withoutForgotten(snap.spec),
+        spec: withoutForgotten(snap.spec, persona.spec?.forgotten),
       })),
     };
   }

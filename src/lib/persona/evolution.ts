@@ -6,7 +6,7 @@ import {
 import { analyzeUserChatStyle } from '@/lib/persona/style-loop';
 import { evaluateLastTurn } from '@/lib/persona/feedback-signals';
 import { buildForgottenHint, isForgotten } from '@/lib/persona/memory-items';
-import { isCovered, memoriesWithEvidence, type EvidencedMemory } from '@/lib/persona/memory-evidence';
+import { isCovered, memoriesWithEvidence, sourceOfFact, sourceOfQuote, type EvidencedMemory } from '@/lib/persona/memory-evidence';
 import {
   addMemoryWithRetention,
   archiveExpiredSchedules,
@@ -32,6 +32,7 @@ import {
   ensurePersonaSpec,
   LEARNED_HABITS_HEADING,
   STYLE_LOOP_HEADING,
+  type MemorySource,
   type UserImpression,
 } from '@/lib/persona/spec';
 import { runInBackground } from '@/lib/usage/usage-log';
@@ -249,7 +250,10 @@ export async function consolidatePersonaEvolution(
   const canCallUpstream = llm.canCall && recentMessages.length > 0;
 
   let candidateMemories: string[] = [];
-  let candidateHabits: string[] = [];
+  let candidateHabits: EvidencedMemory[] = [];
+  /** 每条新记忆的出处 */
+  const sources = new Map<string, MemorySource>();
+  const userMessages = recentMessages.filter((m) => m.role === 'user');
   let candidateStyleRules: string[] = [];
   let candidatePersonalityTags: string[] = [];
   let candidateTraitDeltas: Partial<Record<NumericTraitKey, number>> | undefined;
@@ -283,7 +287,7 @@ export async function consolidatePersonaEvolution(
 只输出严格 JSON，不要额外解释：
 {
   "memories": [{ "text": "简短长期事实或用户偏好（最多 6 条，不要一次性寒暄）", "quote": "能证明它的用户原话，从「用户:」开头的行里逐字摘抄，不带「用户:」" }],
-  "habits": ["角色相处习惯（最多 3 条）"],
+  "habits": [{ "text": "用户希望的相处方式或反复出现的习惯（最多 3 条）", "quote": "能证明它的用户原话，要求同上" }],
   "styleRules": ["对比对方说话方式（平均 ${userStyle.avgCharLength} 字、emoji 频率 ${userStyle.emojiPerMsg}）与你的回复，指出哪句太书面/太像AI/emoji太多，并给出下一轮说话方式改进规则（最多 2 条）"],
   "newPersonalityTags": ["从近期互动自然显现的新性格标签（2~6字中文，最多2个，不与已有标签重复）"],
   "traitDeltas": {
@@ -299,7 +303,7 @@ export async function consolidatePersonaEvolution(
   "userImpression": {
     "nickname": "若对话中形成或约定了对用户的专属称呼则填，否则空串",
     "summary": "25字以内你此刻对用户的主观印象更新，无变化填空串",
-    "observedHabits": ["近期观察到的用户习惯/偏好/软肋（最多2条）"],
+    "observedHabits": [{ "text": "近期观察到的用户习惯/偏好/软肋（最多2条）", "quote": "能证明它的用户原话，要求同上" }],
     "recentVibe": "15字以内近期相处感受，无变化填空串"
   },
   "summary": "20字以内的本次整理摘要"
@@ -341,7 +345,7 @@ ${transcript}`;
         newPersonalityTags?: unknown[];
         traitDeltas?: Record<string, unknown>;
         appearanceUpdate?: unknown;
-        userImpression?: Partial<UserImpression>;
+        userImpression?: Record<string, unknown>;
         summary?: unknown;
       }>(content);
       if (parsed) {
@@ -355,12 +359,13 @@ ${transcript}`;
                 .filter((x) => x.length >= 4 && x.length <= 120)
                 .slice(0, max)
             : [];
-        accepted = memoriesWithEvidence(
-          parsed.memories,
-          recentMessages.filter((m) => m.role === 'user').map((m) => m.content)
-        );
+        const said = userMessages.map((m) => m.content);
+        accepted = memoriesWithEvidence(parsed.memories, said);
+        for (const { text, quote } of accepted) sources.set(text.trim(), sourceOfQuote(quote, userMessages));
         candidateMemories = cleanList(accepted.map((m) => m.text), 6);
-        candidateHabits = cleanList(parsed.habits, 4);
+        candidateHabits = memoriesWithEvidence(parsed.habits, said)
+          .filter(({ text }) => text.trim().length >= 4 && text.trim().length <= 120)
+          .slice(0, 4);
         candidateStyleRules = cleanList(parsed.styleRules, 3);
         if (Array.isArray(parsed.newPersonalityTags)) {
           candidatePersonalityTags = parsed.newPersonalityTags
@@ -391,7 +396,15 @@ ${transcript}`;
           candidateAppearanceUpdate = parsed.appearanceUpdate.trim();
         }
         if (parsed.userImpression && typeof parsed.userImpression === 'object') {
-          candidateUserImpression = parsed.userImpression;
+          const { nickname, summary, recentVibe, observedHabits } = parsed.userImpression;
+          const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+          candidateUserImpression = {
+            // 称呼要在聊天里真的出现过；印象和感受是 TA 的主观看法，不要求原话
+            nickname: recentMessages.some((m) => text(nickname) && m.content.includes(text(nickname))) ? text(nickname) : undefined,
+            summary: text(summary),
+            recentVibe: text(recentVibe),
+            observedHabits: memoriesWithEvidence(observedHabits, said).map((h) => h.text).slice(0, 2),
+          };
         }
         if (typeof parsed.summary === 'string') {
           llmSummary = parsed.summary.trim();
@@ -403,11 +416,11 @@ ${transcript}`;
   }
 
   // Always run pure-TS heuristic fallback/supplement so offline & Vitest remain deterministic
-  for (const msg of recentMessages) {
-    if (msg.role === 'user') {
-      for (const fact of extractMemorableFacts(msg.content)) {
-        if (!candidateMemories.includes(fact) && !isCovered(fact, accepted)) candidateMemories.push(fact);
-      }
+  for (const msg of userMessages) {
+    for (const fact of extractMemorableFacts(msg.content)) {
+      if (candidateMemories.includes(fact) || isCovered(fact, accepted)) continue;
+      candidateMemories.push(fact);
+      sources.set(fact, sourceOfFact(fact, msg));
     }
   }
   if (!candidateAppearanceUpdate) {
@@ -452,17 +465,14 @@ ${transcript}`;
   let outcome: Omit<EvolutionResult, 'usedLLM' | 'persona' | 'rejectedRules'> | null = null;
   let rejectedRules: Array<{ text: string; reason: string }> = [];
   const saved = await storageRepo.updatePersona(slug, async (fresh) => {
-    const pruned = (() => {
-      const r = archiveExpiredSchedules(fresh.memoriesMd, new Date(), fresh.spec?.memoryStats);
-      return { prunedCount: r.archivedCount, memoriesMd: r.memoriesMd };
-    })();
-    let nextMemoriesMd = pruned.memoriesMd;
     const freshSpec = ensurePersonaSpec(fresh.personaMd, fresh.spec);
-    let memoryStats = freshSpec.memoryStats || {};
+    const pruned = archiveExpiredSchedules(fresh.memoriesMd, new Date(), freshSpec.memoryStats);
+    let nextMemoriesMd = pruned.memoriesMd;
+    let memoryStats = pruned.stats;
     const { forgotten } = freshSpec;
     const addedMemories: string[] = [];
     for (const mem of candidateMemories) {
-      const merged = addMemoryWithRetention(nextMemoriesMd, mem, memoryStats, { forgotten });
+      const merged = addMemoryWithRetention(nextMemoriesMd, mem, memoryStats, { forgotten, source: sources.get(mem) });
       if (merged.updated) {
         nextMemoriesMd = merged.memoriesMd;
         memoryStats = merged.stats;
@@ -473,7 +483,10 @@ ${transcript}`;
     // 新学到的习惯 / 风格规则先经过护栏与冲突消解，再以「试用」状态进入 Prompt
     const source = usedLLM ? 'llm' : 'heuristic';
     const admitted = admitCandidates({ ...freshSpec, memoryStats }, [
-      ...candidateHabits.filter((text) => !isForgotten(text, forgotten)).map((text) => ({ kind: 'habit' as const, text, source: source as 'llm' | 'heuristic' })),
+      ...candidateHabits.filter(({ text }) => !isForgotten(text, forgotten)).map(({ text, quote }) => {
+        const { messageId } = sourceOfQuote(quote, userMessages);
+        return { kind: 'habit' as const, text, source: source as 'llm' | 'heuristic', evidenceMsgIds: messageId ? [messageId] : [] };
+      }),
       ...candidateStyleRules.map((text) => ({ kind: 'style' as const, text, source: source as 'llm' | 'heuristic' })),
     ]);
     const learnedMerge = { spec: admitted.spec };
@@ -543,7 +556,7 @@ ${transcript}`;
       traitUpdate.updated ||
       appearanceMerge.updated ||
       impressionMerge.updated ||
-      pruned.prunedCount > 0;
+      pruned.archivedCount > 0;
 
     const evolutionState =
       batch ? nextEvolutionState(fresh.evolution, batch, review) : fresh.evolution;
@@ -571,7 +584,7 @@ ${transcript}`;
     const baseSummary =
       llmSummary ||
       `新增 ${addedMemories.length} 条记忆，${addedHabits.length} 条习惯与 ${addedStyleRules.length} 条口吻规则进入试用${
-        pruned.prunedCount > 0 ? `，归档 ${pruned.prunedCount} 条过期日程` : ''
+        pruned.archivedCount > 0 ? `，归档 ${pruned.archivedCount} 条过期日程` : ''
       }`;
     const summaryText =
       growthNotes.length > 0 ? `${baseSummary}；${growthNotes.join('、')}` : baseSummary;
@@ -586,7 +599,7 @@ ${transcript}`;
       addedPersonalityTags,
       updatedTraits: traitUpdate.changedKeys,
       updatedAppearanceAnchor: appearanceMerge.updated ? appearanceMerge.anchor : undefined,
-      prunedSchedules: pruned.prunedCount,
+      prunedSchedules: pruned.archivedCount,
       summary: summaryText,
     };
     return {
@@ -797,7 +810,7 @@ export async function runPostTurnPipeline(params: {
   reply: string;
   recalledMemories: string[];
 }): Promise<void> {
-  await autoPersistTurnMemory(params.slug, params.userText, params.reply);
+  await autoPersistTurnMemory(params.slug, params.userText, params.reply, params.conversationSlug);
   await runPostTurnLearning(params.slug, {
     conversationSlug: params.conversationSlug,
     recalledMemories: params.recalledMemories,

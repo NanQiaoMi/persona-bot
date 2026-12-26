@@ -5,7 +5,7 @@
 import { memoryKey, baseImportance } from '@/lib/persona/memory-lifecycle';
 import { memoryBody } from '@/lib/persona/memory-retrieval';
 import { textContainment, textSimilarity } from '@/lib/persona/learned';
-import type { ForgottenMemory, MemoryStat } from '@/lib/persona/spec';
+import type { ForgottenMemory, MemorySource, MemoryStat } from '@/lib/persona/spec';
 
 export interface MemoryItem {
   /** 第几行，和 raw 一起定位；期间被自动整理改过也不会改错行 */
@@ -17,6 +17,7 @@ export interface MemoryItem {
   label?: string;
   section: string;
   pinned: boolean;
+  source?: MemorySource;
 }
 
 export const MEMORY_TEXT_MAX = 300;
@@ -38,6 +39,9 @@ export function parseMemoryItems(md: string, stats: Record<string, MemoryStat> =
     const [prefix, , label] = raw.match(PREFIX)!;
     const text = raw.slice(prefix.length).trim();
     if (!text || /^([-*_])\1{2,}$/.test(raw.trim())) return [];
+    const stat = stats[memoryKey(raw)];
+    // 灵魂包可能是别处来的，形状不对就当没有
+    const source = typeof stat?.source?.quote === 'string' && stat.source.quote ? stat.source : undefined;
     return [
       {
         line,
@@ -45,7 +49,8 @@ export function parseMemoryItems(md: string, stats: Record<string, MemoryStat> =
         text,
         ...(label ? { label: label.trim().slice(1, -1) } : {}),
         section,
-        pinned: Boolean(stats[memoryKey(raw)]?.pinned),
+        pinned: Boolean(stat?.pinned),
+        ...(source ? { source } : {}),
       },
     ];
   });

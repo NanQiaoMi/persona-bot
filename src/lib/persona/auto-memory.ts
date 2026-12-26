@@ -1,4 +1,5 @@
 import { extractLifeFacts } from '@/lib/persona/life-facts';
+import { sourceOfFact } from '@/lib/persona/memory-evidence';
 import { addMemoryWithRetention } from '@/lib/persona/memory-lifecycle';
 import { ensurePersonaSpec } from '@/lib/persona/spec';
 import { storageRepo } from '@/lib/storage/repository';
@@ -129,11 +130,19 @@ export function mergeMemoryIntoMarkdown(
 export async function autoPersistTurnMemory(
   slug: string,
   userText: string,
-  assistantReply: string
+  assistantReply: string,
+  conversationSlug = slug
 ): Promise<boolean> {
   void assistantReply;
   const facts = extractMemorableFacts(userText);
   if (facts.length === 0) return false;
+  // 在别的角色的聊天里被 @ 时只留原话：编号在 TA 自己的聊天里打不开
+  const recent = conversationSlug === slug ? await storageRepo.getConversation(slug, 40) : [];
+  const sourceFor = (fact: string) =>
+    sourceOfFact(
+      fact,
+      recent.findLast((m) => m.role === 'user' && extractMemorableFacts(m.content).includes(fact)) ?? { content: userText }
+    );
 
   let updated = false;
   await storageRepo.updatePersona(slug, (persona) => {
@@ -142,7 +151,7 @@ export async function autoPersistTurnMemory(
     let memoryStats = spec.memoryStats;
     for (const fact of facts) {
       // 按重要度 + 新近度 + 被想起次数淘汰，近义记忆合并为最新表述
-      const merged = addMemoryWithRetention(memoriesMd, fact, memoryStats, { forgotten: spec.forgotten });
+      const merged = addMemoryWithRetention(memoriesMd, fact, memoryStats, { forgotten: spec.forgotten, source: sourceFor(fact) });
       if (!merged.updated) continue;
       updated = true;
       memoriesMd = merged.memoriesMd;

@@ -1,7 +1,7 @@
 import { textSimilarity } from '@/lib/persona/learned';
 import { isForgotten } from '@/lib/persona/memory-items';
 import { memoryBody } from '@/lib/persona/memory-retrieval';
-import type { ForgottenMemory, MemoryStat } from '@/lib/persona/spec';
+import type { ForgottenMemory, MemorySource, MemoryStat } from '@/lib/persona/spec';
 
 /**
  * 记忆生命周期：按「重要度 + 新近度 + 被想起次数」淘汰（取代先进先出），
@@ -87,7 +87,7 @@ export function addMemoryWithRetention(
   memoriesMd: string,
   fact: string,
   stats: Record<string, MemoryStat> = {},
-  options: { dateLabel?: string; now?: number; cap?: number; forgotten?: ForgottenMemory[] } = {}
+  options: { dateLabel?: string; now?: number; cap?: number; forgotten?: ForgottenMemory[]; source?: MemorySource } = {}
 ): { updated: boolean; memoriesMd: string; stats: Record<string, MemoryStat>; evicted: string[] } {
   const normalizedFact = fact.trim();
   if (!normalizedFact) return { updated: false, memoriesMd, stats, evicted: [] };
@@ -116,7 +116,12 @@ export function addMemoryWithRetention(
       recallCount: old?.recallCount ?? 0,
       lastRecalledAt: old?.lastRecalledAt,
       ...(old?.pinned ? { pinned: true } : {}),
+      ...(old?.source ? { source: old.source } : {}),
     };
+  }
+  if (options.source) {
+    const key = memoryKey(entry);
+    nextStats[key] = { ...(nextStats[key] ?? { importance: baseImportance(entry), recallCount: 0 }), source: options.source };
   }
   lines.push(entry);
 
@@ -155,7 +160,7 @@ export function archiveExpiredSchedules(
   memoriesMd: string,
   now = new Date(),
   stats: Record<string, MemoryStat> = {}
-): { archivedCount: number; memoriesMd: string } {
+): { archivedCount: number; memoriesMd: string; stats: Record<string, MemoryStat> } {
   const sevenDays = 7 * 86_400_000;
   const md = memoriesMd || '';
   const allLines = md.split('\n');
@@ -169,12 +174,21 @@ export function archiveExpiredSchedules(
     }
     return true;
   });
-  if (expired.length === 0) return { archivedCount: 0, memoriesMd };
+  if (expired.length === 0) return { archivedCount: 0, memoriesMd, stats };
 
   let next = kept.join('\n').replace(/\n{3,}/g, '\n\n');
-  const archived = [...(readSection(next, ARCHIVE_HEADING)?.lines ?? []), ...expired.map((l) => l.replace('近期日程', '过往日程'))];
+  const nextStats = { ...stats };
+  const moved = expired.map((l) => {
+    const line = l.replace('近期日程', '过往日程');
+    const stat = nextStats[memoryKey(l)];
+    delete nextStats[memoryKey(l)];
+    if (stat) nextStats[memoryKey(line)] = stat;
+    return line;
+  });
+  const archived = [...(readSection(next, ARCHIVE_HEADING)?.lines ?? []), ...moved];
+  for (const l of archived.slice(0, -ARCHIVE_CAP)) delete nextStats[memoryKey(l)];
   next = writeSection(next, ARCHIVE_HEADING, archived.slice(-ARCHIVE_CAP));
-  return { archivedCount: expired.length, memoriesMd: next };
+  return { archivedCount: expired.length, memoriesMd: next, stats: nextStats };
 }
 
 /** 本轮被想起（进入「高相关记忆」区）的条目累加 recallCount */
