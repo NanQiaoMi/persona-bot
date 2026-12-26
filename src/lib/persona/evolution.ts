@@ -1,12 +1,12 @@
 import { chatCompletion, parseJsonFromLlmOutput, resolveLlmConfig } from '@/lib/llm/client';
 import {
   autoPersistTurnMemory,
-  extractMemorableFactFromTurn,
+  extractMemorableFacts,
 } from '@/lib/persona/auto-memory';
 import { analyzeUserChatStyle } from '@/lib/persona/style-loop';
 import { evaluateLastTurn } from '@/lib/persona/feedback-signals';
 import { buildForgottenHint, isForgotten } from '@/lib/persona/memory-items';
-import { memoriesWithEvidence } from '@/lib/persona/memory-evidence';
+import { isCovered, memoriesWithEvidence, type EvidencedMemory } from '@/lib/persona/memory-evidence';
 import {
   addMemoryWithRetention,
   archiveExpiredSchedules,
@@ -36,7 +36,7 @@ import {
 } from '@/lib/persona/spec';
 import { runInBackground } from '@/lib/usage/usage-log';
 import { storageRepo } from '@/lib/storage/repository';
-import { PersonaRecord, SnapshotKind } from '@/lib/storage/types';
+import type { ConversationMessage, PersonaEvolutionState, PersonaRecord, SnapshotKind } from '@/lib/storage/types';
 
 export { LEARNED_HABITS_HEADING, STYLE_LOOP_HEADING };
 
@@ -222,8 +222,8 @@ export async function consolidatePersonaEvolution(
     snapshotKind?: SnapshotKind;
     /** 后台自动触发：受「后台调用」的开关和每日上限约束，超出时只用本机规则整理 */
     auto?: boolean;
-    /** 自动触发时记录的用户轮次游标（持久化，重启不重复整理） */
-    userTurnCursor?: number;
+    /** 自动触发时：这次要整理的消息。整理成了才把进度推到最后一条 */
+    batch?: ConversationMessage[];
   }
 ): Promise<EvolutionResult> {
   const persona = await storageRepo.getPersona(slug);
@@ -240,7 +240,7 @@ export async function consolidatePersonaEvolution(
   }
 
   const [recentMessages, settings] = await Promise.all([
-    storageRepo.getConversation(slug, 24),
+    options?.batch ?? storageRepo.getConversation(slug, REVIEW_BATCH_MESSAGES),
     storageRepo.getSettings(),
   ]);
 
@@ -257,12 +257,14 @@ export async function consolidatePersonaEvolution(
   let candidateUserImpression: Partial<UserImpression> | undefined;
   let llmSummary = '';
   let usedLLM = false;
+  let accepted: EvidencedMemory[] = [];
+  let review: ReviewOutcome = 'done';
 
   if (canCallUpstream) {
+    review = 'unreachable';
     try {
-      const window = recentMessages.slice(-18);
-      const transcript = window
-        .map((m) => `${m.role === 'user' ? '用户' : persona.name}: ${m.content}`)
+      const transcript = recentMessages
+        .map((m) => `${m.role === 'user' ? '用户' : persona.name}: ${m.content.slice(0, 600)}`)
         .join('\n');
 
       const correctionsText = (persona.corrections || [])
@@ -280,7 +282,7 @@ export async function consolidatePersonaEvolution(
       const prompt = `请分析以下最近对话与用户纠偏，同时完成「长期记忆提取」「相处习惯」「对话风格自省改进（去除 AI 味与多余 emoji，${styleTargetHint}）」「温和人格演进与外貌约定提炼」。
 只输出严格 JSON，不要额外解释：
 {
-  "memories": [{ "text": "简短长期事实或用户偏好（最多 4 条，不要一次性寒暄）", "quote": "能证明它的用户原话，从「用户:」开头的行里逐字摘抄，不带「用户:」" }],
+  "memories": [{ "text": "简短长期事实或用户偏好（最多 6 条，不要一次性寒暄）", "quote": "能证明它的用户原话，从「用户:」开头的行里逐字摘抄，不带「用户:」" }],
   "habits": ["角色相处习惯（最多 3 条）"],
   "styleRules": ["对比对方说话方式（平均 ${userStyle.avgCharLength} 字、emoji 频率 ${userStyle.emojiPerMsg}）与你的回复，指出哪句太书面/太像AI/emoji太多，并给出下一轮说话方式改进规则（最多 2 条）"],
   "newPersonalityTags": ["从近期互动自然显现的新性格标签（2~6字中文，最多2个，不与已有标签重复）"],
@@ -328,7 +330,10 @@ ${transcript}`;
         ],
         { purpose: 'memory', background: options?.auto, temperature: 0.3, timeoutMs: 35000 }
       );
-      const content = (options?.auto ? await runInBackground('memory', settings, ask) : await ask()) ?? '';
+      const answer = options?.auto ? await runInBackground('memory', settings, ask) : await ask();
+      if (answer === undefined) review = settings.backgroundLimits?.memory?.enabled === false ? 'done' : 'overLimit';
+      else review = 'badOutput';
+      const content = answer ?? '';
       const parsed = parseJsonFromLlmOutput<{
         memories?: unknown[];
         habits?: unknown[];
@@ -341,6 +346,7 @@ ${transcript}`;
       }>(content);
       if (parsed) {
         usedLLM = true;
+        review = 'done';
         const cleanList = (list: unknown, max: number) =>
           Array.isArray(list)
             ? list
@@ -349,10 +355,11 @@ ${transcript}`;
                 .filter((x) => x.length >= 4 && x.length <= 120)
                 .slice(0, max)
             : [];
-        candidateMemories = cleanList(
-          memoriesWithEvidence(parsed.memories, window.filter((m) => m.role === 'user').map((m) => m.content)),
-          5
+        accepted = memoriesWithEvidence(
+          parsed.memories,
+          recentMessages.filter((m) => m.role === 'user').map((m) => m.content)
         );
+        candidateMemories = cleanList(accepted.map((m) => m.text), 6);
         candidateHabits = cleanList(parsed.habits, 4);
         candidateStyleRules = cleanList(parsed.styleRules, 3);
         if (Array.isArray(parsed.newPersonalityTags)) {
@@ -398,9 +405,8 @@ ${transcript}`;
   // Always run pure-TS heuristic fallback/supplement so offline & Vitest remain deterministic
   for (const msg of recentMessages) {
     if (msg.role === 'user') {
-      const fact = extractMemorableFactFromTurn(msg.content);
-      if (fact && !candidateMemories.includes(fact)) {
-        candidateMemories.push(fact);
+      for (const fact of extractMemorableFacts(msg.content)) {
+        if (!candidateMemories.includes(fact) && !isCovered(fact, accepted)) candidateMemories.push(fact);
       }
     }
   }
@@ -440,7 +446,7 @@ ${transcript}`;
 
   const reason = options?.reason || '记忆与说话方式自省整理';
   const snapshotKind: SnapshotKind = options?.snapshotKind || 'manual';
-  const cursor = options?.userTurnCursor;
+  const batch = options?.batch;
 
   // LLM 调用期间角色可能已被其他写入修改：在锁内基于最新记录重新合并，避免覆盖并发写入
   let outcome: Omit<EvolutionResult, 'usedLLM' | 'persona' | 'rejectedRules'> | null = null;
@@ -540,14 +546,12 @@ ${transcript}`;
       pruned.prunedCount > 0;
 
     const evolutionState =
-      typeof cursor === 'number'
-        ? { lastEvolvedUserTurn: cursor, lastEvolvedAt: new Date().toISOString(), pendingSignals: 0 }
-        : fresh.evolution;
+      batch ? nextEvolutionState(fresh.evolution, batch, review) : fresh.evolution;
 
     if (!hasChanges) {
       outcome = null;
       // 仍需持久化游标，避免重启后重复整理同一轮
-      return typeof cursor === 'number' ? { ...fresh, evolution: evolutionState } : null;
+      return batch ? { ...fresh, evolution: evolutionState } : null;
     }
 
     const growthNotes: string[] = [];
@@ -623,8 +627,62 @@ ${transcript}`;
   };
 }
 
+/** done：看过了（或没有模型可用，规则看过了）；其余三种都没看成，要补 */
+type ReviewOutcome = 'done' | 'unreachable' | 'badOutput' | 'overLimit';
+
+/** 一次最多看多少条消息；积压更多就分几轮看完 */
+export const REVIEW_BATCH_MESSAGES = 40;
+const RETRY_BASE_MS = 10 * 60_000;
+const RETRY_MAX_MS = 6 * 3600_000;
+/** 模型每次都答非所问的一批，试这么多次就跳过，免得后面的永远轮不到 */
+const BAD_OUTPUT_TRIES = 3;
+
+function reviewedUntil(state: PersonaEvolutionState | undefined): number {
+  const ms = Date.parse(state?.reviewedUntil ?? state?.lastEvolvedAt ?? '');
+  return Number.isFinite(ms) ? ms : -Infinity;
+}
+
+/** 还没整理过的下一批消息：从最早的开始，不跳过。newUserTurns 是全部积压里你说了几句 */
+export function nextReviewBatch(
+  messages: ConversationMessage[],
+  state: PersonaEvolutionState | undefined
+): { batch: ConversationMessage[]; newUserTurns: number } {
+  const since = reviewedUntil(state);
+  const pending = messages.filter((m) => Date.parse(m.timestamp) > since);
+  let end = Math.min(pending.length, REVIEW_BATCH_MESSAGES);
+  // 同一时刻的消息不能拆开：进度按时间记，拆开会漏掉后半
+  while (end > 0 && end < pending.length && pending[end].timestamp === pending[end - 1].timestamp) end += 1;
+  return { batch: pending.slice(0, end), newUserTurns: pending.filter((m) => m.role === 'user').length };
+}
+
+/** 看成了才往前走；没看成就留在原地，隔一阵再试 */
+export function nextEvolutionState(
+  state: PersonaEvolutionState | undefined,
+  batch: ConversationMessage[],
+  review: ReviewOutcome,
+  now = Date.now()
+): PersonaEvolutionState {
+  const prev = state ?? { lastEvolvedUserTurn: 0 };
+  const failures = (prev.failures ?? 0) + 1;
+  if (review === 'done' || (review === 'badOutput' && failures >= BAD_OUTPUT_TRIES)) {
+    return {
+      lastEvolvedUserTurn: prev.lastEvolvedUserTurn + batch.filter((m) => m.role === 'user').length,
+      lastEvolvedAt: new Date(now).toISOString(),
+      reviewedUntil: new Date(Math.max(...batch.map((m) => Date.parse(m.timestamp)))).toISOString(),
+      pendingSignals: 0,
+    };
+  }
+  // 今天的次数用完不算失败，过一小时再看看
+  const wait = review === 'overLimit' ? 3600_000 : Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (failures - 1));
+  return {
+    ...prev,
+    failures: review === 'overLimit' ? prev.failures : failures,
+    retryAt: new Date(now + wait).toISOString(),
+  };
+}
+
 /**
- * 每累计 4 轮用户对话静默触发一次后台记忆与说话方式自省循环（同轮次防重入）
+ * 每累计几轮用户对话，在后台整理一次记忆与说话方式（同一角色不会同时跑两次）
  */
 const inFlightEvolution = new Set<string>();
 
@@ -662,18 +720,14 @@ export async function runAutoEvolutionIfDue(
     storageRepo.getPersona(slug),
   ]);
   if (!persona) return false;
-  // 会话文件只保留最近 200 条消息，所以按「上次整理之后的新用户消息数」判断，而不是总条数取模
-  const since = persona.evolution?.lastEvolvedAt;
-  const sinceMs = since ? new Date(since).getTime() : NaN;
-  const newUserTurns = allMsgs.filter(
-    (m) =>
-      m.role === 'user' &&
-      (!Number.isFinite(sinceMs) || new Date(m.timestamp).getTime() > sinceMs)
-  ).length;
+  if (Date.parse(persona.evolution?.retryAt ?? '') > Date.now()) return false;
+  // 会话文件只保留最近 200 条消息，所以按「还没整理过的消息」判断，而不是总条数取模
+  const { batch, newUserTurns } = nextReviewBatch(allMsgs, persona.evolution);
   if (!isEvolutionDue(newUserTurns, persona.evolution?.pendingSignals ?? 0, opts)) {
     return false;
   }
-  const userTurnCount = (persona.evolution?.lastEvolvedUserTurn ?? 0) + newUserTurns;
+  const userTurnCount =
+    (persona.evolution?.lastEvolvedUserTurn ?? 0) + batch.filter((m) => m.role === 'user').length;
 
   inFlightEvolution.add(slug);
   try {
@@ -681,7 +735,7 @@ export async function runAutoEvolutionIfDue(
       reason: `第 ${userTurnCount} 轮自动记忆与风格自省`,
       snapshotKind: 'auto',
       auto: true,
-      userTurnCursor: userTurnCount,
+      batch,
     });
     return res.evolved;
   } finally {
@@ -720,8 +774,7 @@ export async function runPostTurnLearning(
       if (turn.signal.explicit || turn.signal.polarity === 'negative') {
         result.signalCounted = true;
         evolution = {
-          lastEvolvedUserTurn: evolution?.lastEvolvedUserTurn ?? 0,
-          lastEvolvedAt: evolution?.lastEvolvedAt,
+          ...(evolution ?? { lastEvolvedUserTurn: 0 }),
           pendingSignals: (evolution?.pendingSignals ?? 0) + 1,
         };
       }

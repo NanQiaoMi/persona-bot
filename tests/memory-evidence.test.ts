@@ -19,7 +19,7 @@ it('原话核对：标点、连着几句、省略中间都认；编的和太短�
 });
 
 it('没附原话、格式不对的条目不要，也不会报错', () => {
-  expect(memoriesWithEvidence(['纯文字', null, 3, { text: '只有内容' }, { text: 1, quote: '我对花生过敏' }, { text: '花生过敏', quote: '我对花生过敏' }], SAID)).toEqual(['花生过敏']);
+  expect(memoriesWithEvidence(['纯文字', null, 3, { text: '只有内容' }, { text: 1, quote: '我对花生过敏' }, { text: '花生过敏', quote: '我对花生过敏' }], SAID)).toEqual([{ text: '花生过敏', quote: '我对花生过敏' }]);
   expect(memoriesWithEvidence('不是数组', SAID)).toEqual([]);
 });
 

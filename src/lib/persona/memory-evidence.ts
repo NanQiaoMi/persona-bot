@@ -13,11 +13,26 @@ export function isUserQuote(quote: string, userMessages: string[]): boolean {
   return parts.length > 0 && parts.every((part) => (part.length >= 4 ? all.includes(part) : said.includes(part)));
 }
 
+export interface EvidencedMemory {
+  text: string;
+  /** 用户的原话 */
+  quote: string;
+}
+
 /** 从模型给的条目里挑出有出处的；没附原话或对不上的不要 */
-export function memoriesWithEvidence(list: unknown, userMessages: string[]): string[] {
+export function memoriesWithEvidence(list: unknown, userMessages: string[]): EvidencedMemory[] {
   if (!Array.isArray(list)) return [];
   return list.flatMap((item) => {
     const { text, quote } = (item ?? {}) as { text?: unknown; quote?: unknown };
-    return typeof text === 'string' && typeof quote === 'string' && isUserQuote(quote, userMessages) ? [text] : [];
+    return typeof text === 'string' && typeof quote === 'string' && isUserQuote(quote, userMessages) ? [{ text, quote }] : [];
+  });
+}
+
+/** 本机规则摘出的这件事，模型已经引用过同一句话记下了 */
+export function isCovered(fact: string, accepted: EvidencedMemory[]): boolean {
+  const core = plain(fact.replace(/^[^：]{2,6}：/, ''));
+  return accepted.some(({ quote }) => {
+    const q = plain(quote);
+    return q.includes(core) || (q.length >= 4 && core.includes(q));
   });
 }

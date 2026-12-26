@@ -513,7 +513,8 @@ function splitLongProseParagraph(paragraph: string): string[] {
       continue;
     }
     const matched = line.match(
-      /[^。！？!?]+(?:[。！？!?]+[”’"'」』）)\s~～…]*|$)/g
+      // 网址里的 ? 和 ! 后面紧跟着英文、数字，不是句子结尾
+      /(?:[^。！？!?]|[!?](?=[\w=&#%/.~-]))+(?:[。！？!?]+[”’"'」』）)\s~～…]*|$)/g
     );
     if (matched && matched.length > 0) {
       for (const s of matched) {

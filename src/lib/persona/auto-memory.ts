@@ -1,3 +1,4 @@
+import { extractLifeFacts } from '@/lib/persona/life-facts';
 import { addMemoryWithRetention } from '@/lib/persona/memory-lifecycle';
 import { ensurePersonaSpec } from '@/lib/persona/spec';
 import { storageRepo } from '@/lib/storage/repository';
@@ -51,7 +52,7 @@ export function extractMemorableFactFromTurn(
   }
 
   const identityMatch = clean.match(
-    /(?:^|[，,。.!?\s])((?:我叫|我的名字是|我养了|我住在|我在[^，。]{1,12}工作|我刚换了|我最近在准备|我感冒了|我发烧了|我刚考完)[^，。！？\n]{1,36})/
+    /(?:^|[，,。.!?\s])((?:我叫|我的名字是|我养了|我在[^，。]{1,12}工作|我刚换了|我最近在准备|我感冒了|我发烧了|我刚考完)[^，。！？\n]{1,36})/
   );
   if (identityMatch?.[1]) {
     const val = identityMatch[1].trim().replace(/^[，,\s]+/, '');
@@ -61,6 +62,15 @@ export function extractMemorableFactFromTurn(
   }
 
   return null;
+}
+
+/** 一句话里值得记的事：先看要紧的（健康、家人、变故……），再看偏好和日程 */
+export function extractMemorableFacts(userText: string): string[] {
+  const facts = extractLifeFacts(userText);
+  const other = extractMemorableFactFromTurn(userText);
+  const core = other?.replace(/^[^：]{2,6}：/, '');
+  if (other && !facts.some((f) => f.includes(core!) || core!.includes(f.replace(/^[^：]{2,6}：/, '')))) facts.push(other);
+  return facts;
 }
 
 /**
@@ -121,19 +131,24 @@ export async function autoPersistTurnMemory(
   userText: string,
   assistantReply: string
 ): Promise<boolean> {
-  const fact = extractMemorableFactFromTurn(userText, assistantReply);
-  if (!fact) return false;
+  void assistantReply;
+  const facts = extractMemorableFacts(userText);
+  if (facts.length === 0) return false;
 
   let updated = false;
   await storageRepo.updatePersona(slug, (persona) => {
     const spec = ensurePersonaSpec(persona.personaMd, persona.spec);
-    // 按重要度 + 新近度 + 被想起次数淘汰，近义记忆合并为最新表述
-    const merged = addMemoryWithRetention(persona.memoriesMd, fact, spec.memoryStats, {
-      forgotten: spec.forgotten,
-    });
-    if (!merged.updated) return null;
-    updated = true;
-    return { ...persona, memoriesMd: merged.memoriesMd, spec: { ...spec, memoryStats: merged.stats } };
+    let { memoriesMd } = persona;
+    let memoryStats = spec.memoryStats;
+    for (const fact of facts) {
+      // 按重要度 + 新近度 + 被想起次数淘汰，近义记忆合并为最新表述
+      const merged = addMemoryWithRetention(memoriesMd, fact, memoryStats, { forgotten: spec.forgotten });
+      if (!merged.updated) continue;
+      updated = true;
+      memoriesMd = merged.memoriesMd;
+      memoryStats = merged.stats;
+    }
+    return updated ? { ...persona, memoriesMd, spec: { ...spec, memoryStats } } : null;
   });
   return updated;
 }
