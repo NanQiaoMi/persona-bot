@@ -74,47 +74,22 @@ export function mergeUserImpression(
   return { updated, impression: base };
 }
 
-/**
- * 纯 TS 启发式提取近期对话里显现的对方习惯与称呼偏好
- */
-export function extractHeuristicUserImpression(
-  recentMessages: Array<{ role: string; content: string }>
-): Partial<UserImpression> | null {
-  const userTexts = recentMessages
-    .filter((m) => m.role === 'user' && typeof m.content === 'string')
-    .map((m) => m.content.trim())
-    .filter(Boolean);
-  if (userTexts.length === 0) return null;
+const ASK_NAME =
+  /^(?:那|你|以后|下次|就|还是|也|都|可以|直接|请|平时|要不|对了|嗯|好|朋友们?|大家|他们|家里人?|同学们?|同事们?)*(?:叫|喊)我[「“"'『]?([^「」『』“”"']{1,10})[」”"'』]?$/;
+/** 「叫我起床」「叫我去开会」说的是让人做事，不是称呼 */
+const NOT_NAME = /^(?:去|过|起|干|做|帮|回|吃|别|一声|一下|写|开|加|出|给|把|看|交|滚|等|早点|先|来.{2,}|什么|怎么|啥)|[吗呢?？]$/;
 
-  const patch: Partial<UserImpression> = {};
-  const habits: string[] = [];
-
-  for (const text of userTexts) {
-    const nickMatch = text.match(/(?:以后)?(?:叫我|喊我)[「“"']?([^\s，。！？,.!?"'」”]{1,10})[」”"']?/);
-    if (nickMatch && nickMatch[1]) {
-      const cleanedNick = nickMatch[1].replace(/(?:就好|就行|吧|呀|啦|哦)+$/, '').trim();
-      if (cleanedNick && !/什么|怎么|干嘛/.test(cleanedNick)) {
-        patch.nickname = cleanedNick;
-      }
-    }
-    if (/熬夜|两点|三点|失眠|睡不着/.test(text)) {
-      habits.push('经常熬夜晚睡，容易睡不着');
-    }
-    if (/冰美式|美式|拿铁|手冲|咖啡/.test(text)) {
-      habits.push('平时爱喝咖啡续命');
-    } else if (/奶茶|果茶/.test(text)) {
-      habits.push('开心或累的时候喜欢点奶茶');
-    }
-    if (/加班|赶工|需求|累麻了|压力好大/.test(text)) {
-      habits.push('工作忙碌时容易硬扛着累');
+/** 你亲口说的称呼（「叫我小橘就好」）；「别叫我宝宝」这样的不算。说了几次取最后一次 */
+export function extractNickname(messages: Array<{ role: string; content: string }>): string | undefined {
+  let nickname: string | undefined;
+  for (const m of messages) {
+    if (m.role !== 'user' || typeof m.content !== 'string') continue;
+    for (const clause of m.content.split(/[\s，,。.！!；;~～、]+/)) {
+      const name = clause.match(ASK_NAME)?.[1].replace(/(?:就好|就行|就可以|好了|吧|呀|啦|哦|啊|嘛)+$/, '').trim();
+      if (name && !NOT_NAME.test(name)) nickname = name;
     }
   }
-
-  if (habits.length > 0) {
-    patch.observedHabits = Array.from(new Set(habits)).slice(0, 3);
-  }
-
-  return patch.nickname || patch.observedHabits?.length ? patch : null;
+  return nickname;
 }
 
 export function buildUserImpressionDirective(impression?: UserImpression): string {

@@ -5,6 +5,7 @@ import {
 } from '@/lib/persona/auto-memory';
 import { analyzeUserChatStyle } from '@/lib/persona/style-loop';
 import { evaluateLastTurn } from '@/lib/persona/feedback-signals';
+import { isLastingHabit } from '@/lib/persona/lasting-habit';
 import { buildForgottenHint, isForgotten, parseMemoryItems } from '@/lib/persona/memory-items';
 import {
   isCovered,
@@ -33,7 +34,7 @@ import {
   NumericTraitKey,
 } from '@/lib/persona/traits';
 import {
-  extractHeuristicUserImpression,
+  extractNickname,
   mergeUserImpression,
 } from '@/lib/persona/user-impression';
 import { admitCandidates, applyTurnQuality, TrialTransition } from '@/lib/persona/trial';
@@ -299,7 +300,7 @@ export async function consolidatePersonaEvolution(
 {
   "lines": { "1": "健康：在吃降压药", "2": "-" },
   "memories": [{ "text": "简短长期事实或用户偏好（最多 8 条，不要一次性寒暄；lines 里标了要紧的都要写）", "quote": "能证明它的用户原话，从「用户[编号]:」开头的行里逐字摘抄，不带「用户[编号]:」" }],
-  "habits": [{ "text": "用户希望的相处方式或反复出现的习惯（最多 3 条）", "quote": "能证明它的用户原话，要求同上" }],
+  "habits": [{ "text": "用户希望的相处方式或长期习惯（最多 3 条，没有就给空数组）", "quote": "能证明它的用户原话，要求同上" }],
   "styleRules": ["对比对方说话方式（平均 ${userStyle.avgCharLength} 字、emoji 频率 ${userStyle.emojiPerMsg}）与你的回复，指出哪句太书面/太像AI/emoji太多，并给出下一轮说话方式改进规则（最多 2 条）"],
   "newPersonalityTags": ["从近期互动自然显现的新性格标签（2~6字中文，最多2个，不与已有标签重复）"],
   "traitDeltas": {
@@ -315,7 +316,7 @@ export async function consolidatePersonaEvolution(
   "userImpression": {
     "nickname": "若对话中形成或约定了对用户的专属称呼则填，否则空串",
     "summary": "25字以内你此刻对用户的主观印象更新，无变化填空串",
-    "observedHabits": [{ "text": "近期观察到的用户习惯/偏好/软肋（最多2条）", "quote": "能证明它的用户原话，要求同上" }],
+    "observedHabits": [{ "text": "用户的长期习惯/偏好/软肋（最多2条，没有就给空数组）", "quote": "能证明它的用户原话，要求同上" }],
     "recentVibe": "15字以内近期相处感受，无变化填空串"
   },
   "summary": "20字以内的本次整理摘要"
@@ -323,6 +324,7 @@ export async function consolidatePersonaEvolution(
 注意：lines 从 1 到 ${line} 一句都不能跳过，编号就是「用户[编号]」。用户在那句里说了自己或家人的要紧事，就写「类别：事情」（30 字以内），类别只能是${VITAL_KINDS.join('、')}；普通闲聊、问句、玩笑、假设和说别人的都写「-」。过几个月就不用记得的当天琐事也写「-」：开会、加班、吃了什么、累了困了不算；辞职、换工作、确诊、手术、分手才算。上面的 1、2 只是格式示例。
 注意：traitDeltas 仅对本次对话明显体现变化趋势的维度给 [-0.08, 0.08] 之间的微调值，未体现变化填 0 即可。
 注意：memories、habits、userImpression 只写用户在下面「近期对话」里亲口说过或答应过的事。${persona.name} 自己的喜好和经历不算用户的，也不要写成「共同喜欢」；找不到用户原话的就不要写。过敏、忌口、健康、家人、搬家换工作这类重要的事优先写进 memories。
+注意：habits 和 observedHabits 引用的原话里，用户得亲口说这是平时一直这样、喜欢或讨厌，或者是在对你提要求。只做过一次的事不算习惯（今天加班、晚上跑了两圈）；「会分享日常」「表达直接」「累了会说」这类谁都一样的话也不要写。
 
 已有性格标签：${currentTagsText}
 已有外貌与画风锚点：${currentAppearanceText}
@@ -386,7 +388,7 @@ ${transcript}`;
           sources.set(text, source);
         }
         candidateHabits = memoriesWithEvidence(parsed.habits, said)
-          .filter(({ text }) => text.trim().length >= 4 && text.trim().length <= 120)
+          .filter((h) => h.text.trim().length >= 4 && h.text.trim().length <= 120 && isLastingHabit(h))
           .slice(0, 4);
         candidateStyleRules = cleanList(parsed.styleRules, 3);
         if (Array.isArray(parsed.newPersonalityTags)) {
@@ -425,7 +427,7 @@ ${transcript}`;
             nickname: recentMessages.some((m) => text(nickname) && m.content.includes(text(nickname))) ? text(nickname) : undefined,
             summary: text(summary),
             recentVibe: text(recentVibe),
-            observedHabits: memoriesWithEvidence(observedHabits, said).map((h) => h.text).slice(0, 2),
+            observedHabits: memoriesWithEvidence(observedHabits, said).filter(isLastingHabit).map((h) => h.text).slice(0, 2),
           };
         }
         if (typeof parsed.summary === 'string') {
@@ -448,19 +450,8 @@ ${transcript}`;
   if (!candidateAppearanceUpdate) {
     candidateAppearanceUpdate = extractAppearanceHintFromConversation(recentMessages) || '';
   }
-  const heuristicImpression = extractHeuristicUserImpression(recentMessages);
-  if (heuristicImpression) {
-    candidateUserImpression = {
-      ...heuristicImpression,
-      ...candidateUserImpression,
-      observedHabits: [
-        ...(heuristicImpression.observedHabits || []),
-        ...(Array.isArray(candidateUserImpression?.observedHabits)
-          ? candidateUserImpression.observedHabits
-          : []),
-      ],
-    };
-  }
+  const nickname = candidateUserImpression?.nickname || extractNickname(recentMessages);
+  if (nickname) candidateUserImpression = { ...candidateUserImpression, nickname };
   // 纠偏已作为 locked 条目渲染在 Correction 节，不再复制成「互动风格调整」习惯重复占用 Prompt
 
   if (userStyle.sampleCount > 0) {
