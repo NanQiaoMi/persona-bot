@@ -8,16 +8,19 @@ import LineIcon from "./LineIcon";
 export default function RegeneratePanel({
   currentMode,
   losesFavorite,
+  isGroup = false,
   onPick,
   onClose,
 }: {
   currentMode: PersonaMode;
   /** 这一轮里有收藏过的回复，会一起被换掉 */
   losesFavorite: boolean;
+  /** 群聊：每个人用自己的语气说话，不能挑 */
+  isGroup?: boolean;
   onPick: (mode: PersonaMode) => void;
   onClose: () => void;
 }) {
-  const modes = Object.values(PERSONA_MODES).sort(
+  const modes = Object.values(PERSONA_MODES).filter((m) => !isGroup || m.id === currentMode).sort(
     (a, b) => Number(b.id === currentMode) - Number(a.id === currentMode)
   );
   return (
@@ -27,7 +30,7 @@ export default function RegeneratePanel({
       className="mt-2 w-full max-w-[420px] rounded-[16px] border border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-[0_6px_24px_-4px_rgba(0,0,0,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_12px_32px_-4px_rgba(0,0,0,0.45)] p-3.5 space-y-2.5 text-xs animate-fade-in"
     >
       <div className="flex items-center justify-between">
-        <span className="font-medium tracking-[-0.01em] text-[var(--text-primary)]">换一种说法</span>
+        <span className="font-medium tracking-[-0.01em] text-[var(--text-primary)]">{isGroup ? "让大家重新接这句话" : "换一种说法"}</span>
         <button
           type="button"
           onClick={onClose}
@@ -44,16 +47,16 @@ export default function RegeneratePanel({
             type="button"
             autoFocus={mode.id === currentMode}
             onClick={() => onPick(mode.id)}
-            title={mode.description}
+            title={isGroup ? undefined : mode.description}
             className="inline-flex items-center gap-1.5 h-8 pointer-coarse:h-10 px-3 rounded-full bg-[var(--surface-panel)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] text-[11.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-interactive focus-ring cursor-pointer"
           >
             <LineIcon name={mode.icon} size={12} />
-            {mode.id === currentMode ? "还用现在的语气" : mode.shortLabel}
+            {isGroup ? "重新生成这一轮" : mode.id === currentMode ? "还用现在的语气" : mode.shortLabel}
           </button>
         ))}
       </div>
       <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-        新回复会换掉这一轮{losesFavorite ? "，包括你收藏的那条" : ""}；没生成成功时，原来的回复还在。换了语气，之后也会用它
+        新回复会换掉这一轮{losesFavorite ? "，包括你收藏的那条" : ""}；没生成成功时，原来的回复还在。{isGroup ? "接话的人可能和刚才不一样" : "换了语气，之后也会用它"}
       </p>
     </div>
   );

@@ -82,6 +82,7 @@ import { buildLlmHeaders,
 import { photoText } from '@/lib/chat/photo-text';
 import { withQuoteContext } from '@/lib/chat/quote';
 import { EditNotAppliedError, findEditedMessage, type EditTarget } from '@/lib/chat/edit-turn';
+import { isReplyToYou } from '@/lib/chat/last-turn';
 import { SELF_SEARCH_TONE_PROMPT } from '@/lib/persona/prompts';
 import { PromptAssembler } from '@/lib/prompt-assembler';
 import { storageRepo } from '@/lib/storage/repository';
@@ -1194,12 +1195,12 @@ export function collectTrailingUserTurn(messages: ChatTurnRequest['messages']): 
 
 /**
  * 重新生成时要换掉的旧回复：最后一条用户消息之后、TA 对这句话的全部回复（含延迟追发与轻敲）。
- * TA 不为这句话、自己主动来找你的消息不算回复，保留。
+ * TA 不为这句话、自己主动来找你的消息，以及群友自己聊起来的，不算回复，保留。
  */
 export function repliesToReplace(stored: ConversationMessage[]): ConversationMessage[] {
   const lastUserIdx = stored.findLastIndex((m) => m.role === 'user');
   if (lastUserIdx === -1) return [];
-  return stored.slice(lastUserIdx + 1).filter((m) => m.role === 'assistant' && !m.proactive);
+  return stored.slice(lastUserIdx + 1).filter(isReplyToYou);
 }
 
 /** 过滤掉已经存过的用户消息（重新生成、重试时客户端会把同一条再带上来） */

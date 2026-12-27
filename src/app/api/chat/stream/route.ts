@@ -281,8 +281,8 @@ export async function POST(request: Request) {
     }
     if (body.editOf !== undefined) {
       const last = normalizedMessages[normalizedMessages.length - 1];
-      if (isGroupTurn || !parseEditTarget(body.editOf) || last?.role !== 'user' || !last.content.trim()) {
-        return jsonErrorResponse(400, 'INVALID_INPUT', '只能修改单聊里你说的最后一句话', false);
+      if (body.kickoff || !parseEditTarget(body.editOf) || last?.role !== 'user' || !last.content.trim()) {
+        return jsonErrorResponse(400, 'INVALID_INPUT', '只能修改你说的最后一句话', false);
       }
     }
 
@@ -406,6 +406,8 @@ export async function POST(request: Request) {
                 mode,
                 modelId,
                 kickoff,
+                regenerate,
+                editOf,
                 shouldSkipDelays: () => clientGone || stopController.signal.aborted,
                 signal: stopController.signal,
               },

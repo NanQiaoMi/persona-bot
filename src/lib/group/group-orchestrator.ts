@@ -29,9 +29,14 @@ import {
   computeRealisticTypingDelayMs,
   executeGrokChatTurn,
   type ChatTurnRequest,
+  filterUnsavedUserTurns,
   mediaOnlyBursts,
+  repliesToReplace,
   StreamEvent,
 } from '@/lib/grok/stream-orchestrator';
+import { EditNotAppliedError, findEditedMessage, type EditTarget } from '@/lib/chat/edit-turn';
+import { lastTurnCreatedBot } from '@/lib/chat/last-turn';
+import { keptEditNotice, keptReplyNotice, type DegradedReason } from '@/lib/llm/upstream-error';
 import { messagePreviewText } from '@/lib/chat/preview';
 import { TurnStoppedError } from '@/lib/chat/turn-stop';
 import { QUICK_REACTIONS } from '@/lib/group/ambient-lines';
@@ -61,6 +66,10 @@ export interface GroupTurnRequest {
   modelId?: string;
   /** 群刚建好：由主 bot 发开场白，再让成员接话 */
   kickoff?: boolean;
+  /** 重新生成最后一轮：新回复出来后才换掉旧的 */
+  regenerate?: boolean;
+  /** 改了重发：userTurns 最后一条是改过的话，这里指明改的是哪一句 */
+  editOf?: EditTarget;
   /** 这轮结束后有人只丢一句附和的概率（测试可设为 0 或 1），默认 0.2 */
   reactionChance?: number;
   /** 按这个时刻判断谁醒着（测试用），默认现在 */
@@ -169,6 +178,65 @@ export class GroupNotFoundError extends Error {
   }
 }
 
+/** 重来一轮（重新生成 / 改了重发）：第一句新回复出来之前，存着的聊天一个字不动 */
+interface GroupRedo {
+  /** 改了重发时你原来那句 */
+  original?: ConversationMessage;
+  /** 你这一轮说的话；改了重发时最后一句是改过的 */
+  round: ConversationMessage[];
+  /** 不属于这一轮的聊天（含之后群友自己聊的） */
+  rest: ConversationMessage[];
+  oldReplies: ConversationMessage[];
+  committed: boolean;
+}
+
+function planRedo(
+  stored: ConversationMessage[],
+  req: GroupTurnRequest,
+  turns: NonNullable<GroupTurnRequest['userTurns']>,
+  editedId: string
+): GroupRedo | null {
+  const last = turns[turns.length - 1];
+  const original = req.editOf ? findEditedMessage(stored, req.editOf) : undefined;
+  // 没存过（当时没发出去）：按新消息处理
+  if (!original && (!req.regenerate || unsavedTurns([last], stored).length > 0)) return null;
+
+  const lastUserIdx = stored.findLastIndex((m) => m.role === 'user');
+  if (!original && unsavedTurns([last], [stored[lastUserIdx]]).length > 0) {
+    throw new EditNotAppliedError('EDIT_STALE', '这句话之后又聊过别的，没有重新生成。刷新一下能看到最新的聊天');
+  }
+  if (lastTurnCreatedBot(stored)) {
+    throw new EditNotAppliedError('BOT_CREATED', '这一轮里新建了角色，重来会再建一个，所以没有改动');
+  }
+  let start = lastUserIdx;
+  while (start > 0 && stored[start - 1].role === 'user') start -= 1;
+  const oldReplies = repliesToReplace(stored);
+  const round = stored.slice(start, lastUserIdx + 1);
+  if (original) {
+    round[round.length - 1] = {
+      ...original,
+      id: editedId,
+      content: last.content.trim(),
+      timestamp: last.timestamp || new Date().toISOString(),
+      mode: req.mode,
+    };
+  }
+  return {
+    original,
+    round,
+    rest: [...stored.slice(0, start), ...stored.slice(lastUserIdx + 1).filter((m) => !oldReplies.includes(m))],
+    oldReplies,
+    committed: false,
+  };
+}
+
+/** 重试时页面会把已经存过的话再带上来；没带时间的分不清，按新消息算 */
+function unsavedTurns<T extends { content: string; timestamp?: string }>(turns: T[], stored: ConversationMessage[]): T[] {
+  return turns.filter(
+    (t) => !t.timestamp || filterUnsavedUserTurns([{ ...t, content: t.content.trim() || '[图片]' }], stored).length > 0
+  );
+}
+
 export async function executeGroupTurn(
   req: GroupTurnRequest,
   onEvent?: (event: StreamEvent) => void
@@ -181,7 +249,8 @@ export async function executeGroupTurn(
   ).filter((p): p is PersonaRecord => Boolean(p));
   const metaBySlug = new Map(members.map((m, i) => [m.slug, botMeta(m, i)]));
 
-  const history = await storageRepo.getGroupConversation(group.id, 0);
+  const stored = await storageRepo.getGroupConversation(group.id, 0);
+  let history = [...stored];
   const newMessages: ConversationMessage[] = [];
   const baseTs = Date.now();
   let seq = 0;
@@ -189,6 +258,25 @@ export async function executeGroupTurn(
 
   let triggerText = (req.userText || '').trim();
   let triggerSpeakerName = USER_LABEL;
+  let redo: GroupRedo | null = null;
+  /** 你这一轮说的话（含之前已经存过的） */
+  let round: ConversationMessage[] = [];
+  /** 换掉旧的一轮之前先攒着、到时一起写入的 */
+  const held: ConversationMessage[] = [];
+  let commitEmotion = async () => {};
+  const save = async (msg: ConversationMessage) => {
+    if (!redo || redo.committed) {
+      await storageRepo.appendGroupMessages(group.id, [msg]);
+      return;
+    }
+    redo.committed = true;
+    await storageRepo.replaceGroupTurn(
+      group.id,
+      { userId: redo.original?.id, replyIds: redo.oldReplies.map((m) => m.id) },
+      [...held, msg]
+    );
+    await commitEmotion();
+  };
 
   if (req.kickoff) {
     const master = await storageRepo.getPersona('master-bot');
@@ -217,7 +305,18 @@ export async function executeGroupTurn(
     if (turns.length === 0) {
       throw new Error('群聊消息不能为空');
     }
-    for (const t of turns) {
+    redo = planRedo(stored, req, turns, nextId('user'));
+    if (redo) {
+      round = redo.round;
+      // 你的话放到最后，群友答的是它，而不是后来自己聊起来的那些
+      history = [...redo.rest, ...round];
+      if (redo.original) {
+        held.push(round[round.length - 1]);
+        newMessages.push(round[round.length - 1]);
+      }
+    }
+    const fresh = redo ? [] : unsavedTurns(turns, stored);
+    for (const t of fresh) {
       const userMsg: ConversationMessage = {
         id: nextId('user'),
         role: 'user',
@@ -232,8 +331,9 @@ export async function executeGroupTurn(
       await storageRepo.appendGroupMessages(group.id, [userMsg]);
       history.push(userMsg);
     }
+    if (!redo) round = history.slice(history.findLastIndex((m) => m.role !== 'user') + 1);
     // 连发的几条一起作为本轮话题，决定谁来接
-    triggerText = turns.map((t) => (t.content || '').trim()).filter(Boolean).join('\n');
+    triggerText = (redo ? round : turns).map((t) => (t.content || '').trim()).filter(Boolean).join('\n');
 
     // 群里说「帮我建个 XX 的 bot 叫 X」（可以 @主 bot）：主 bot 直接建好、拉进群，新人先打招呼
     const createIntent = detectCreateBotIntent(triggerText);
@@ -258,7 +358,7 @@ export async function executeGroupTurn(
         botCreated: joinedCard,
       };
       newMessages.push(masterMsg);
-      await storageRepo.appendGroupMessages(group.id, [masterMsg]);
+      await save(masterMsg);
       history.push(masterMsg);
       onEvent?.({ type: 'message_part', message: masterMsg, index: newMessages.length - 1, total: newMessages.length, hasMore: true });
       triggerText = text;
@@ -267,6 +367,7 @@ export async function executeGroupTurn(
   }
 
   if (members.length === 0) {
+    if (redo && !redo.committed) throw new EditNotAppliedError('NO_MEMBERS', '群里现在没有人能回，没有改动');
     await persist(group, newMessages);
     const last = newMessages[newMessages.length - 1];
     onEvent?.({ type: 'done', message: last, messages: newMessages });
@@ -276,11 +377,17 @@ export async function executeGroupTurn(
   const settings = await storageRepo.getSettings();
   const llm = resolveLlmConfig(settings, { model: req.modelId });
   const canCallUpstream = llm.canCall;
+  // 没连上模型时，不拿离线话术换掉原来的真回复
+  const keepsOld = Boolean(redo?.oldReplies.some((m) => !m.systemTip)) && !redo?.oldReplies.some((m) => m.isDemoMode);
+  const realOnly = Boolean(redo) && canCallUpstream && (Boolean(redo?.original) || keepsOld);
+  if (redo && !redo.committed && !canCallUpstream && keepsOld) {
+    throw new EditNotAppliedError('no_key', redo.original ? keptEditNotice(undefined) : '没连上模型，原来的回复还在，没有改动。');
+  }
 
   // 此刻谁醒着、谁在忙：睡着的人不主动回，忙的人少回
   // 刚被吵醒、最近 15 分钟内说过话的人算醒着，不会一会儿又被当成在睡
   const nowForPresence = req.now ?? new Date();
-  const recentlyAwake = recentlyActiveSlugs(history, nowForPresence);
+  const recentlyAwake = recentlyActiveSlugs(stored, nowForPresence);
   const availability = new Map(
     members.map((m) => {
       const a = getPresenceState(m, nowForPresence).availability;
@@ -294,7 +401,9 @@ export async function executeGroupTurn(
   const mentionedDirect = !req.kickoff ? findMentionedMembers(triggerText, members) : [];
 
   // 群主直接 @ 某成员且语气明显踩雷或诚恳顺毛时，轻度回写该角色情绪与好感度，让群聊与单聊心情保持连贯
-  if (mentionedDirect.length > 0 && triggerText.trim()) {
+  // 重新生成时你的话没变，心情已经算过一次
+  const emotionWrites: Array<() => Promise<unknown>> = [];
+  if (mentionedDirect.length > 0 && triggerText.trim() && (!redo || redo.original)) {
     for (const mentioned of mentionedDirect) {
       const turnRes = evolveTurnEmotion(mentioned, triggerText, mentioned.defaultMode, nowForPresence);
       const changedSulking =
@@ -305,21 +414,29 @@ export async function executeGroupTurn(
         mentioned.emotionState = turnRes.snapshot;
         mentioned.intimacy = turnRes.intimacy.intimacy;
         mentioned.relationship = turnRes.intimacy.relationship;
-        await storageRepo.updateEmotionAndIntimacy(
-          mentioned.slug,
-          turnRes.snapshot,
-          turnRes.intimacy.intimacy,
-          turnRes.intimacy.relationship
+        emotionWrites.push(() =>
+          storageRepo.updateEmotionAndIntimacy(
+            mentioned.slug,
+            turnRes.snapshot,
+            turnRes.intimacy.intimacy,
+            turnRes.intimacy.relationship
+          )
         );
       }
     }
   }
+  const writeEmotion = async () => {
+    for (const write of emotionWrites) await write();
+  };
+  // 改了重发没成功时，心情也不变
+  if (redo && !redo.committed) commitEmotion = writeEmotion;
+  else await writeEmotion();
 
   const picked = req.kickoff
     ? pickSpeakers({ text: '大家', members, history, maxSpeakers: Math.min(3, members.length) })
     : pickSpeakers({ text: triggerText, members, history, availabilityOf, sulkingLevelOf });
   // 你引用了谁的话、又没另外点名：由 TA 先接
-  const quotedId = req.kickoff ? undefined : req.userTurns?.findLast((t) => t.quote)?.quote?.id;
+  const quotedId = req.kickoff ? undefined : (redo ? round : req.userTurns)?.findLast((t) => t.quote)?.quote?.id;
   const quotedSlug = quotedId && history.find((m) => m.id === quotedId)?.fromBot?.slug;
   const quoted = mentionedDirect.length === 0 && members.find((m) => m.slug === quotedSlug);
   const speakers = quoted
@@ -347,7 +464,8 @@ export async function executeGroupTurn(
         systemTip: true,
       };
       newMessages.push(tip);
-      await storageRepo.appendGroupMessages(group.id, [tip]);
+      if (redo && !redo.committed) held.push(tip);
+      else await save(tip);
       history.push(tip);
       onEvent?.({ type: 'message_part', message: tip, index: newMessages.length - 1, total: newMessages.length, hasMore: true });
     }
@@ -366,6 +484,7 @@ export async function executeGroupTurn(
   const maxTurns = speakers.length + GROUP_MAX_BOT_CHAIN;
   let turnsDone = 0;
   let degradedNotified = false;
+  let failure: { reason: string; message: string } | undefined;
 
   // 你提到以前的事：只翻这个群自己的记录，单聊里的私事不带进来
   const recallDirective =
@@ -390,7 +509,8 @@ export async function executeGroupTurn(
       isReaction: item.isReaction,
       triggerText: item.replyTo?.text || triggerText,
       triggerSpeakerName: item.replyTo?.name || triggerSpeakerName,
-      thisRoundIds: newMessages.map((m) => m.id),
+      thisRoundIds: [...round, ...newMessages].map((m) => m.id),
+      noOffline: realOnly,
       // 接群友的话时不带：那是在回应群友，不是在答你的问题
       extraDirective: item.isReaction ? undefined : recallDirective,
       onMedia: (cards) => {
@@ -398,12 +518,16 @@ export async function executeGroupTurn(
       },
       // 每个成员都会各自失败一次，同一轮只提示一次
       onDegraded: (info) => {
-        if (degradedNotified || info.reason === 'aborted') return;
+        if (info.reason === 'aborted') return;
+        failure ??= info;
+        // 重来一轮时不用离线话术顶替，要不要提示等大家都试过再说
+        if (degradedNotified || realOnly) return;
         degradedNotified = true;
         onEvent?.({ type: 'degraded', ...info });
       },
     });
     if (stopped()) break;
+    if (realOnly && bursts.length === 0) continue;
     const roundCards = !visualUsed && canCallUpstream && memberMedia.length > 0 ? memberMedia.slice(0, 1) : [];
     if (roundCards.length > 0) visualUsed = true;
 
@@ -441,7 +565,7 @@ export async function executeGroupTurn(
       lastMsgId = msg.id;
       newMessages.push(msg);
       // 每条一产生就存：你中途切走也不会丢
-      await storageRepo.appendGroupMessages(group.id, [msg]);
+      await save(msg);
       history.push(msg);
       onEvent?.({
         type: 'message_part',
@@ -475,6 +599,18 @@ export async function executeGroupTurn(
     }
   }
 
+  if (redo && !redo.committed) {
+    if (stopped()) throw new TurnStoppedError();
+    const { reason, message } = failure ?? { reason: 'upstream_error', message: '' };
+    if (redo.original) throw new EditNotAppliedError(reason, keptEditNotice(message));
+    onEvent?.({
+      type: 'degraded',
+      reason: reason as DegradedReason,
+      message: message ? keptReplyNotice(message) : '这次没人接上话，原来的回复还在，没有改动。',
+    });
+    return [];
+  }
+
   // 偶尔有个醒着、这轮没说话的人只丢一句「+1 / 哈哈哈」，不调用模型
   const quiet = members.filter(
     (m) => !spokenThisRound.includes(m.slug) && availabilityOf(m.slug) === 'free'
@@ -496,7 +632,7 @@ export async function executeGroupTurn(
       bursts: [text],
     };
     newMessages.push(msg);
-    await storageRepo.appendGroupMessages(group.id, [msg]);
+    await save(msg);
     history.push(msg);
     onEvent?.({ type: 'message_part', message: msg, index: newMessages.length - 1, total: newMessages.length, hasMore: true });
   }
@@ -556,6 +692,8 @@ export async function generateMemberReply(params: {
   extraDirective?: string;
   /** 离线时直接使用的话术（自发闲聊起头用） */
   offlineOverride?: () => string[];
+  /** 没连上模型时返回空，不用离线话术顶替（重来一轮、原来有真回复时） */
+  noOffline?: boolean;
   /** 拿到这位成员这次想发的照片 / 表情包卡片 */
   onMedia?: (cards: MediaCard[]) => void;
   onDegraded?: ChatTurnRequest['onDegraded'];
@@ -567,7 +705,7 @@ export async function generateMemberReply(params: {
     bursts.length === 0 ? bursts : [stripEchoedOpener(bursts[0], roundOpeners), ...bursts.slice(1)];
 
   const offline = () =>
-    params.offlineOverride ? dedupeFirst(params.offlineOverride()) : dedupeFirst(synthesizeGroupFallbackReply({
+    params.noOffline ? [] : params.offlineOverride ? dedupeFirst(params.offlineOverride()) : dedupeFirst(synthesizeGroupFallbackReply({
       speaker: {
         slug: persona.slug,
         name: persona.name,
@@ -630,7 +768,7 @@ export async function generateMemberReply(params: {
         .join('\n\n'),
     });
     if (result.isDemoMode) {
-      console.warn(`[group] ${persona.slug} 模型未返回有效回复，改用离线群聊话术`);
+      console.warn(`[group] ${persona.slug} 模型未返回有效回复，${params.noOffline ? '这次跳过' : '改用离线群聊话术'}`);
       return offline();
     }
     const bursts = normalizeGroupBursts(result.bursts, result.content, persona.name);
@@ -642,7 +780,7 @@ export async function generateMemberReply(params: {
   } catch (err) {
     // 你点了「停止」：外层会直接收尾，不用离线话术顶替
     if (err instanceof TurnStoppedError) return [];
-    console.warn(`[group] ${persona.slug} 生成失败，改用离线群聊话术：`, err);
+    console.warn(`[group] ${persona.slug} 生成失败，${params.noOffline ? '这次跳过' : '改用离线群聊话术'}：`, err);
     return offline();
   }
 }

@@ -25,7 +25,7 @@ import ChatMessageList, { type LightboxMedia } from "./ChatMessageList";
 import { GrokMessageBody } from "./chat-message-body";
 import { useStableCallback } from "@/lib/hooks/use-stable-callback";
 import { buildConversationStarters } from "@/lib/persona/starters";
-import { editableUserId, regenerableReplyId } from "@/lib/chat/last-turn";
+import { editableUserId, lastTurnCreatedBot, regenerableReplyId } from "@/lib/chat/last-turn";
 import { quoteOf, SELF_QUOTE_NAME } from "@/lib/chat/quote";
 import { computeRunTargetWidth } from "@/lib/chat/bubble-runs";
 
@@ -206,13 +206,15 @@ export default function ChatStage({
     const quote = quoteOf(msg, speaker);
     if (quote) setQuoting({ channel: quoteChannel, quote });
   });
+  // 群里这一轮建了新角色：重来会再建一个，不给重来
+  const cannotRedo = Boolean(streaming || backgroundTypingName || (activeGroup && (groupTyping || lastTurnCreatedBot(messages))));
   const regenerableId = useMemo(
-    () => (activeGroup || streaming || backgroundTypingName ? null : regenerableReplyId(messages)),
-    [activeGroup, backgroundTypingName, messages, streaming]
+    () => (cannotRedo ? null : regenerableReplyId(messages)),
+    [cannotRedo, messages]
   );
   const editableId = useMemo(
-    () => (activeGroup || streaming || backgroundTypingName || sendPending ? null : editableUserId(messages)),
-    [activeGroup, backgroundTypingName, messages, sendPending, streaming]
+    () => (cannotRedo || sendPending ? null : editableUserId(messages)),
+    [cannotRedo, messages, sendPending]
   );
 
   useEffect(() => {

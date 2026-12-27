@@ -1,6 +1,7 @@
 import { stopReading, unlockSpeech } from "@/lib/ui/read-aloud";
 import type { ConversationMessage, MessageQuote, PersonaMode } from "@/lib/storage/types";
 import { channelKey, fetchChannelMessages, requestStopTurn } from "@/lib/chat/switch-sync";
+import { isReplyToYou } from "@/lib/chat/last-turn";
 import { showToast } from "@/lib/ui/feedback";
 import { useEffect } from "react";
 import type { ChatChannel } from "./useChatChannel";
@@ -161,40 +162,46 @@ export function useSendMessage(
     });
   };
 
-  /** 重新生成最后一轮（只用于单聊）。以最后一句你说的话为准，不看列表序号：列表里可能还有翻出来的旧消息 */
+  const isViewing = (key: string) =>
+    channelKey({ slug: activeSlugRef.current, groupId: activeGroupIdRef.current }) === key;
+
+  /** 重新生成最后一轮（单聊、群聊都行）。以最后一句你说的话为准，不看列表序号：列表里可能还有翻出来的旧消息 */
   const handleRegenerate = async (overrideMode?: PersonaMode) => {
     if (streaming) return;
-    if (activeGroupIdRef.current) return;
     const lastUserIdx = messages.findLastIndex((m) => m.role === "user");
     if (lastUserIdx === -1) return;
     unlockSpeech();
+    flushAmbientPlayback();
+    lastUserActivityRef.current = Date.now();
     const modeToUse = overrideMode || activeMode;
     if (overrideMode) setActiveMode(overrideMode);
     const truncated = messages.slice(0, lastUserIdx + 1);
-    const slug = activeSlugRef.current;
-    // TA 自己主动来找你的消息不是对这句话的回复，留在界面上
-    setMessages([...truncated, ...messages.slice(lastUserIdx + 1).filter((m) => m.proactive)]);
+    const target = { slug: activeSlugRef.current, groupId: activeGroupIdRef.current };
+    const key = channelKey(target);
+    // TA 自己主动来找你的、群友自己聊起来的不是对这句话的回复，留在界面上
+    setMessages((prev) => prev.filter((m, i) => i <= prev.findLastIndex((x) => x.role === "user") || !isReplyToYou(m)));
     await runStreamRequest(truncated, modeToUse, { regenerate: true });
     // 以服务端为准刷新一次：没生成成功时，原来的回复要重新显示出来
     const sessionId = streamSessionIdRef.current;
-    const latest = await fetchChannelMessages({ slug });
-    if (streamSessionIdRef.current !== sessionId || activeSlugRef.current !== slug || activeGroupIdRef.current) return;
-    if (latest) applyServerMessages(channelKey({ slug }), latest, false);
+    const latest = await fetchChannelMessages(target);
+    if (streamSessionIdRef.current !== sessionId || !isViewing(key)) return;
+    if (latest) applyServerMessages(key, latest, false);
     // 连服务都连不上：没有新回复时把原来的放回来
     else setMessages((prev) => (prev[prev.length - 1]?.role === "user" ? messages : prev));
   };
 
   /**
-   * 改你说的最后一句再发一次（只用于单聊）。返回 false 表示没换成，原话和旧回复都还在。
+   * 改你说的最后一句再发一次（单聊、群聊都行）。返回 false 表示没换成，原话和旧回复都还在。
    */
   const handleEditResend = async (messageId: string, text: string): Promise<boolean> => {
-    if (streaming || pendingBurstDataRef.current || activeGroupIdRef.current) return false;
+    if (streaming || pendingBurstDataRef.current) return false;
     const lastUserIdx = messages.findLastIndex((m) => m.role === "user");
     const original = messages[lastUserIdx];
     if (!original || original.id !== messageId) return false;
     unlockSpeech();
-    const slug = activeSlugRef.current;
-    const key = channelKey({ slug });
+    flushAmbientPlayback();
+    const target = { slug: activeSlugRef.current, groupId: activeGroupIdRef.current };
+    const key = channelKey(target);
     lastUserActivityRef.current = Date.now();
     const edited: ConversationMessage = {
       ...original,
@@ -204,18 +211,21 @@ export function useSendMessage(
       mode: activeMode,
     };
     const before = messages.slice(0, lastUserIdx);
-    const mentioned = personas.find((p) => p.slug !== slug && text.includes(`@${p.name}`));
-    setMessages([...before, ...messages.slice(lastUserIdx + 1).filter((m) => m.proactive), edited]);
+    const mentioned = personas.find((p) => p.slug !== target.slug && text.includes(`@${p.name}`));
+    setMessages((prev) => {
+      const at = prev.findLastIndex((m) => m.role === "user");
+      return [...prev.slice(0, at), ...prev.slice(at + 1).filter((m) => !isReplyToYou(m)), edited];
+    });
     await runStreamRequest([...before, edited], activeMode, { editOf: original, mentionedSlug: mentioned?.slug });
 
-    const latest = await fetchChannelMessages({ slug });
+    const latest = await fetchChannelMessages(target);
     const applied = Boolean(latest?.some((m) => m.role === "user" && m.timestamp === edited.timestamp));
     if (applied) {
       // 原话已经换掉，别再当成「还没存上的消息」补回来
       const pending = pendingLocalMsgsByChannelRef.current[key];
       if (pending) pendingLocalMsgsByChannelRef.current[key] = pending.filter((m) => m.id !== original.id);
     }
-    if (activeSlugRef.current !== slug || activeGroupIdRef.current) return applied;
+    if (!isViewing(key)) return applied;
     if (latest) applyServerMessages(key, latest, false);
     else setMessages((prev) => (prev[prev.length - 1]?.role === "user" ? messages : prev));
     return applied;
@@ -270,9 +280,6 @@ export function useSendMessage(
       showToast("没清空成功，请再试一次", "error");
     }
   };
-
-  const isViewing = (key: string) =>
-    channelKey({ slug: activeSlugRef.current, groupId: activeGroupIdRef.current }) === key;
 
   /** 恢复清空过的聊天；清空之后新聊的接在后面 */
   const handleRestoreHistory = async (
