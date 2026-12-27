@@ -1,4 +1,5 @@
 import { historyHit, searchHistory, type HistoryHit } from '@/lib/chat/history-query';
+import { dayIn } from '@/lib/chat/time-zone';
 import { CATCHPHRASE_STOPWORDS } from '@/lib/persona/corpus/catchphrase';
 import type { MemoryItem } from '@/lib/persona/memory-items';
 import type { ConversationMessage } from '@/lib/storage/types';
@@ -35,21 +36,16 @@ const TOPIC_MIN = 3;
 
 const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const pad = (n: number) => String(n).padStart(2, '0');
-const monthKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
 
 export const isMonth = (value: unknown): value is string => typeof value === 'string' && MONTH_RE.test(value);
 
-function timeOf(m: ConversationMessage): Date | null {
-  const at = new Date(m.timestamp);
-  return Number.isNaN(at.getTime()) ? null : at;
-}
-
-/** 你说过话的月份，新的在前 */
-export function recapMonths(all: ConversationMessage[]): string[] {
+/** 你说过话的月份，新的在前。日期都按 timeZone 算，不给就用服务器的 */
+export function recapMonths(all: ConversationMessage[], timeZone?: string): string[] {
+  const day = dayIn(timeZone);
   const months = new Set<string>();
   for (const m of all) {
-    const at = m.role === 'user' ? timeOf(m) : null;
-    if (at) months.add(monthKey(at));
+    const at = m.role === 'user' ? day(m.timestamp) : '';
+    if (at) months.add(at.slice(0, 7));
   }
   return [...months].sort().reverse();
 }
@@ -103,19 +99,16 @@ export function buildMonthRecap(input: {
   all: ConversationMessage[];
   memories: MemoryItem[];
   name: string;
+  timeZone?: string;
 }): MonthRecap {
   const [, y, mo] = input.month.match(MONTH_RE)!;
-  const start = new Date(Number(y), Number(mo) - 1, 1);
-  const end = new Date(Number(y), Number(mo), 1);
-  const daysInMonth = new Date(Number(y), Number(mo), 0).getDate();
-  const inMonth = input.all.filter((m) => {
-    const at = timeOf(m);
-    return Boolean(at && at >= start && at < end && !m.systemTip);
-  });
+  const daysInMonth = new Date(Date.UTC(Number(y), Number(mo), 0)).getUTCDate();
+  const day = dayIn(input.timeZone);
+  const inMonth = input.all.filter((m) => !m.systemTip && day(m.timestamp).startsWith(input.month));
   const mine = inMonth.filter((m) => m.role === 'user');
 
   const perDay = Array.from({ length: daysInMonth }, () => 0);
-  for (const m of mine) perDay[timeOf(m)!.getDate() - 1] += 1;
+  for (const m of mine) perDay[Number(day(m.timestamp).slice(8)) - 1] += 1;
   let streak = 0;
   let run = 0;
   for (const n of perDay) {
@@ -127,7 +120,7 @@ export function buildMonthRecap(input: {
   return {
     month: input.month,
     daysInMonth,
-    firstWeekday: start.getDay(),
+    firstWeekday: new Date(Date.UTC(Number(y), Number(mo) - 1, 1)).getUTCDay(),
     perDay,
     activeDays: perDay.filter((n) => n > 0).length,
     streak,

@@ -1,5 +1,6 @@
 /** 相处回顾里 TA 写的一句话。只在你点了之后才调用模型，写好存在 memory-state.json 里，和聊天一起清空、恢复与备份 */
 import { buildMonthRecap, recapMonths, type MonthRecap } from '@/lib/chat/recap';
+import { dayIn } from '@/lib/chat/time-zone';
 import { chatCompletion, resolveLlmConfig } from '@/lib/llm/client';
 import { parseMemoryItems } from '@/lib/persona/memory-items';
 import { storageRepo } from '@/lib/storage/repository';
@@ -30,23 +31,24 @@ async function loadPersona(slug: string): Promise<PersonaRecord> {
   return persona;
 }
 
-const recapOf = (persona: PersonaRecord, all: ConversationMessage[], month: string) =>
+const recapOf = (persona: PersonaRecord, all: ConversationMessage[], month: string, timeZone?: string) =>
   buildMonthRecap({
     month,
     all,
     memories: parseMemoryItems(persona.memoriesMd, persona.spec?.memoryStats),
     name: persona.name,
+    timeZone,
   });
 
 /** month 不给或那个月没聊过时，看最近聊过的那个月 */
-export async function getRecap(slug: string, month?: string): Promise<RecapView> {
+export async function getRecap(slug: string, month?: string, timeZone?: string): Promise<RecapView> {
   const persona = await loadPersona(slug);
   const all = await storageRepo.getFullConversation(persona.slug);
-  const months = recapMonths(all);
+  const months = recapMonths(all, timeZone);
   const picked = month && months.includes(month) ? month : months[0];
   if (!picked) return { months, recap: null, note: null };
   const { recaps } = await storageRepo.getMemoryState(persona.slug);
-  return { months, recap: recapOf(persona, all, picked), note: recaps?.[picked] ?? null };
+  return { months, recap: recapOf(persona, all, picked, timeZone), note: recaps?.[picked] ?? null };
 }
 
 /** 整个月里均匀取一些你说过的话 */
@@ -89,18 +91,17 @@ export function cleanRecapNote(raw: string): string {
   return text.length < 4 || /语言模型|作为(一个)?\s*AI|无法(生成|提供|完成)|临时聊天/i.test(text) ? '' : text.slice(0, NOTE_MAX);
 }
 
-export async function writeRecapNote(slug: string, month: string): Promise<RecapNote> {
+export async function writeRecapNote(slug: string, month: string, timeZone?: string): Promise<RecapNote> {
   const persona = await loadPersona(slug);
   const all = await storageRepo.getFullConversation(persona.slug);
-  if (!recapMonths(all).includes(month)) throw new RecapError('这个月没有聊过天', 404);
+  if (!recapMonths(all, timeZone).includes(month)) throw new RecapError('这个月没有聊过天', 404);
   const llm = resolveLlmConfig(await storageRepo.getSettings());
   if (!llm.canCall) throw new RecapError('还没有连上模型，先去设置里填好再来', 409);
 
-  const recap = recapOf(persona, all, month);
-  const said = all.filter((m) => {
-    const at = new Date(m.timestamp);
-    return m.role === 'user' && m.content?.trim() && `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}` === month;
-  });
+  const recap = recapOf(persona, all, month, timeZone);
+  const day = dayIn(timeZone);
+  const mine = all.filter((m) => m.role === 'user' && day(m.timestamp).startsWith(month));
+  const said = mine.filter((m) => m.content?.trim());
   let text = '';
   try {
     text = cleanRecapNote(
@@ -116,8 +117,7 @@ export async function writeRecapNote(slug: string, month: string): Promise<Recap
   if (!text) throw new RecapError(`${persona.name} 这次没写出来，过会儿再试`, 502);
 
   const note: RecapNote = { text, at: new Date().toISOString() };
-  // 写的时候你把聊天清空了：不再存回去
-  if (!recapMonths(await storageRepo.getFullConversation(persona.slug)).includes(month)) throw new RecapError('这个月没有聊过天', 404);
-  await storageRepo.updateMemoryState(persona.slug, (state) => ({ ...state, recaps: { ...state.recaps, [month]: note } }));
+  const saved = await storageRepo.saveRecapNote(persona.slug, month, note, mine.map((m) => m.id));
+  if (!saved) throw new RecapError('写的时候聊天被清空了，这句没有存', 409);
   return note;
 }

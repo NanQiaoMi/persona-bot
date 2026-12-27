@@ -1,18 +1,9 @@
 import { NextResponse } from 'next/server';
 import { historyToMarkdown } from '@/lib/chat/history-query';
 import { loadHistory } from '@/lib/chat/history-source';
+import { validTimeZone } from '@/lib/chat/time-zone';
 
 export const dynamic = 'force-dynamic';
-
-function validTimeZone(tz: string | null): string | undefined {
-  if (!tz) return undefined;
-  try {
-    new Intl.DateTimeFormat('zh-CN', { timeZone: tz });
-    return tz;
-  } catch {
-    return undefined;
-  }
-}
 
 /** 导出完整聊天：format=md 便于阅读，format=json 保留全部字段。只生成下载文件，不经过任何外部服务 */
 export async function GET(request: Request) {

@@ -37,6 +37,15 @@ describe('每月统计', () => {
     expect(recap.perDay[8]).toBe(0);
   });
 
+  it('日期按页面的时区算，不按服务器的', () => {
+    const all = [msg('user', '刚过零点', 1, { timestamp: '2026-11-30T16:30:00.000Z' })];
+    expect(recapMonths(all, 'Asia/Shanghai')).toEqual(['2026-12']);
+    expect(recapMonths(all, 'UTC')).toEqual(['2026-11']);
+    const at = (month: string, timeZone: string) => buildMonthRecap({ month, all, memories: [], name: '陈野', timeZone }).perDay;
+    expect(at('2026-12', 'Asia/Shanghai')[0]).toBe(1);
+    expect(at('2026-11', 'UTC')[29]).toBe(1);
+  });
+
   it('月份只看你说过话的，新的在前；时间坏掉的消息跳过', () => {
     expect(
       recapMonths([msg('user', 'a', 1, {}, 10), msg('user', 'b', 1), msg('assistant', 'c', 1, {}, 11), msg('user', 'd', 1, { timestamp: '坏了' })])
@@ -141,6 +150,21 @@ describe('TA 写的一句话', () => {
     expect((await storageRepo.getMemoryState(SLUG)).recaps).toBeUndefined();
     await storageRepo.restoreConversation(SLUG, cleared!);
     expect((await get(`slug=${SLUG}`)).note.text).toContain('年糕');
+  });
+
+  it('写的时候聊天被清空、又在同月重新聊起来，也不把旧内容存回去', async () => {
+    let answer = () => {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise((done) => (answer = () => done(Response.json({ choices: [{ message: { content: reply } }] })))))
+    );
+    const pending = post();
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    await storageRepo.clearConversation(SLUG);
+    await storageRepo.saveConversation(SLUG, [msg('user', '重新开始', 20)]);
+    answer();
+    expect((await pending).status).toBe(409);
+    expect(await get(`slug=${SLUG}`)).toMatchObject({ recap: { mine: 1 }, note: null });
   });
 
   it('没聊过的月份、主 bot、格式不对都不调用模型', async () => {

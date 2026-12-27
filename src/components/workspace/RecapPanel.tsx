@@ -9,6 +9,9 @@ const PILL =
   "h-8 pointer-coarse:h-10 px-3 rounded-full border border-[var(--border-hairline)] bg-[var(--surface-card)]/90 text-[11.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-40 disabled:cursor-default transition-interactive focus-ring cursor-pointer whitespace-nowrap inline-flex items-center justify-center";
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 
+/** 按你这边的日期算，不管服务器在哪个时区 */
+const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 const monthLabel = (month: string) => {
   const [y, m] = month.split("-");
   return `${y} 年 ${Number(m)} 月`;
@@ -78,7 +81,7 @@ export default function RecapPanel({
 
   useEffect(() => {
     let ignore = false;
-    const query = new URLSearchParams({ slug, ...(month ? { month } : {}) });
+    const query = new URLSearchParams({ slug, tz: browserZone(), ...(month ? { month } : {}) });
     fetch(`/api/recap?${query}`, { cache: "no-store" })
       .then((res) => readJson<RecapView>(res))
       .then((data) => {
@@ -108,7 +111,7 @@ export default function RecapPanel({
         await fetch("/api/recap", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ slug, month: recap.month }),
+          body: JSON.stringify({ slug, month: recap.month, tz: browserZone() }),
         })
       );
       setLoaded((prev) => (prev?.key === askedKey && prev.view ? { ...prev, view: { ...prev.view, note } } : prev));
