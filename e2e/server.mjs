@@ -29,6 +29,8 @@ const blocked = [];
 /** 被应用中途断开的流式回复数，用来确认「停止」真的停了模型 */
 let aborted = 0;
 let replies = 0;
+/** 最近一次回复用的模型和密钥，用来确认设置真的生效 */
+let last = null;
 
 const readBody = async (req) => {
   let body = '';
@@ -43,7 +45,9 @@ function answer(messages) {
   const text = parts.find((p) => p.type === 'text')?.text ?? '';
   const image = parts.some((p) => p.type === 'image_url' && p.image_url.url.startsWith('data:image/'));
   replies += 1;
-  return { text, reply: `第${replies}次回答 ${image ? '看到图了 ' : ''}${text}` };
+  // 群聊里每行是「名字：内容」，只学最后那句话；带上名字会被当成点名，群友就一直互相接话
+  const said = text.split('\n').at(-1).split('：').at(-1).replace(/第\d+次回答 /g, '');
+  return { text, reply: `第${replies}次回答 ${image ? '看到图了 ' : ''}${said}` };
 }
 
 const gateway = http.createServer(async (req, res) => {
@@ -56,15 +60,16 @@ const gateway = http.createServer(async (req, res) => {
     blocked.push(body);
     return json({});
   }
-  if (req.url === '/stats') return json({ blocked, aborted });
+  if (req.url === '/stats') return json({ blocked, aborted, last });
   if (req.url === '/v1/models') return json({ data: [{ id: 'mock' }] });
   if (req.url !== '/v1/chat/completions') {
     res.writeHead(404);
     return res.end('{}');
   }
-  const { stream, messages } = JSON.parse(body);
+  const { stream, model, messages } = JSON.parse(body);
   if (!stream) return json({ choices: [{ message: { content: '{}' } }] });
 
+  last = { model, key: req.headers.authorization ?? '' };
   const { text, reply } = answer(messages);
   const send = (content) => res.write(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`);
   res.writeHead(200, { 'Content-Type': 'text/event-stream' });

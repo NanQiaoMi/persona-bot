@@ -6,7 +6,7 @@ export default defineConfig({
   testDir: './e2e',
   // 放在 node_modules 里，不会误提交
   outputDir: './node_modules/.cache/playwright',
-  // 共用一份临时数据：三个文件各用各的角色，互不影响，两个一起跑
+  // 共用一份临时数据：各文件用各自的角色或新建的群，互不影响，两个一起跑
   workers: 2,
   forbidOnly: Boolean(process.env.CI),
   // 不自动重试：偶尔失败也要看得见
@@ -24,6 +24,11 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
+  projects: [
+    { name: '常用流程', testIgnore: '**/*.solo.spec.ts' },
+    // 会动到共用数据的，等上面都跑完再跑
+    { name: '共用数据', testMatch: '**/*.solo.spec.ts', dependencies: ['常用流程'] },
+  ],
   webServer: {
     command: 'node e2e/server.mjs',
     url: `${APP_URL}/api/health`,
