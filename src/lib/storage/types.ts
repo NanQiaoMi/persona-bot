@@ -473,6 +473,13 @@ export interface SceneAsset {
 export interface ConversationMemoryState {
   summary?: import('@/lib/persona/conversation-summary').ConversationSummaryState;
   pendingTopics?: import('@/lib/persona/pending-topics').PendingTopic[];
+  /** 相处回顾里 TA 写的一句话，按月份（2026-12）存 */
+  recaps?: Record<string, RecapNote>;
+}
+
+export interface RecapNote {
+  text: string;
+  at: string;
 }
 
 /** 一个群的长期记忆，只在这个群里用 */

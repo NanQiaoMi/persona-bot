@@ -12,6 +12,7 @@ export const USAGE_PURPOSES = {
   world: '世界设定与场景',
   distill: '蒸馏与补充记录',
   appearance: '形象',
+  recap: '相处回顾',
   test: '连接测试',
 } as const;
 export type UsagePurpose = keyof typeof USAGE_PURPOSES;

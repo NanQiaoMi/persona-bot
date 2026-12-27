@@ -67,7 +67,11 @@ const gateway = http.createServer(async (req, res) => {
     return res.end('{}');
   }
   const { stream, model, messages } = JSON.parse(body);
-  if (!stream) return json({ choices: [{ message: { content: '{}' } }] });
+  if (!stream) {
+    // 相处回顾里的一句话；其他后台整理一律回空
+    const recap = JSON.stringify(messages).includes('回顾这个月的话');
+    return json({ choices: [{ message: { content: recap ? '这个月你来得挺勤' : '{}' } }] });
+  }
 
   last = { model, key: req.headers.authorization ?? '' };
   const { text, reply } = answer(messages);

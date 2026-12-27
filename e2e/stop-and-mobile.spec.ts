@@ -37,7 +37,7 @@ test.describe('手机宽度', () => {
     await fits();
 
     await page.getByRole('button', { name: '展开侧边栏' }).tap();
-    await page.getByRole('button', { name: /沈知意/ }).first().tap();
+    await page.getByRole('button', { name: /^沈知意/ }).first().tap();
     await expect(page.getByPlaceholder('给 沈知意 发消息')).toBeVisible();
     // 选好聊天后侧栏自己收起，不挡着
     await expect(page.getByRole('button', { name: '展开侧边栏' })).toBeVisible();

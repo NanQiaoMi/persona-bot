@@ -1021,10 +1021,10 @@ export class UnifiedStorageRepository {
   async clearConversation(slug: string): Promise<string | null> {
     return this.withLock(`conv:${sanitizeSlug(slug)}`, async () => {
       const recent = await this.getConversation(slug, 0);
-      const { summary, pendingTopics } = await this.getMemoryState(slug);
-      const id = await moveToCleared(this.getPersonaDir(slug), recent, { summary, pendingTopics });
+      const { summary, pendingTopics, recaps } = await this.getMemoryState(slug);
+      const id = await moveToCleared(this.getPersonaDir(slug), recent, { summary, pendingTopics, recaps });
       await this.writeConversationFile(slug, []);
-      await this.updateMemoryState(slug, (state) => ({ ...state, summary: undefined, pendingTopics: [] }));
+      await this.updateMemoryState(slug, (state) => ({ ...state, summary: undefined, pendingTopics: [], recaps: undefined }));
       return id;
     });
   }
@@ -1042,6 +1042,7 @@ export class UnifiedStorageRepository {
           ...state,
           summary: state.summary ?? old.summary,
           pendingTopics: [...(old.pendingTopics ?? []), ...(state.pendingTopics ?? [])],
+          recaps: { ...old.recaps, ...state.recaps },
         }));
       }
       return true;
