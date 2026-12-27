@@ -36,6 +36,7 @@ import {
 import {
   ConversationMemoryState,
   GroupMemoryState,
+  RecapNote,
   ConversationMessage,
   CorrectionItem,
   DailyLifeState,
@@ -1021,10 +1022,10 @@ export class UnifiedStorageRepository {
   async clearConversation(slug: string): Promise<string | null> {
     return this.withLock(`conv:${sanitizeSlug(slug)}`, async () => {
       const recent = await this.getConversation(slug, 0);
-      const { summary, pendingTopics } = await this.getMemoryState(slug);
-      const id = await moveToCleared(this.getPersonaDir(slug), recent, { summary, pendingTopics });
+      const { summary, pendingTopics, recaps } = await this.getMemoryState(slug);
+      const id = await moveToCleared(this.getPersonaDir(slug), recent, { summary, pendingTopics, recaps });
       await this.writeConversationFile(slug, []);
-      await this.updateMemoryState(slug, (state) => ({ ...state, summary: undefined, pendingTopics: [] }));
+      await this.updateMemoryState(slug, (state) => ({ ...state, summary: undefined, pendingTopics: [], recaps: undefined }));
       return id;
     });
   }
@@ -1042,6 +1043,7 @@ export class UnifiedStorageRepository {
           ...state,
           summary: state.summary ?? old.summary,
           pendingTopics: [...(old.pendingTopics ?? []), ...(state.pendingTopics ?? [])],
+          recaps: { ...old.recaps, ...state.recaps },
         }));
       }
       return true;
@@ -1104,6 +1106,20 @@ export class UnifiedStorageRepository {
     return this.withLock(`conv:${sanitizeSlug(slug)}`, async () =>
       joinHistory(await externalizePhotos(await readArchive(this.getPersonaDir(slug))), await this.getConversation(slug, 0))
     );
+  }
+
+  /**
+   * 存下相处回顾里的一句话。写的时候那些聊天已经清空（哪怕又重新聊了）就不存，返回 false。
+   * 和清空用同一把锁、同样的先后，检查与写入之间不会插进一次清空。
+   */
+  async saveRecapNote(slug: string, month: string, note: RecapNote, basedOn: string[]): Promise<boolean> {
+    return this.withLock(`conv:${sanitizeSlug(slug)}`, async () => {
+      const ids = new Set(basedOn);
+      const now = joinHistory(await readArchive(this.getPersonaDir(slug)), await this.getConversation(slug, 0));
+      if (!now.some((m) => ids.has(m.id))) return false;
+      await this.updateMemoryState(slug, (state) => ({ ...state, recaps: { ...state.recaps, [month]: note } }));
+      return true;
+    });
   }
 
   /** 按 id 找一条消息，已经归档的也能找到 */

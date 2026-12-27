@@ -24,6 +24,7 @@ interface LeftSidebarProps {
   onOpenSettings: () => void;
   onOpenFavorites: () => void;
   onOpenMyMoments: () => void;
+  onOpenRecap: () => void;
   onOpenCommandPalette: () => void;
   onOpenCreateBot: () => void;
   theme: "dark" | "light";
@@ -108,6 +109,7 @@ function LeftSidebar({
   onOpenSettings,
   onOpenFavorites,
   onOpenMyMoments,
+  onOpenRecap,
   onOpenCommandPalette,
   onOpenCreateBot,
   theme,
@@ -750,6 +752,29 @@ function LeftSidebar({
                 <path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8z" />
               </svg>
               <span>收藏的消息</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAccountMenuOpen(false);
+                onOpenRecap();
+              }}
+              className="w-full px-2.5 py-2 rounded-[10px] hover:bg-[var(--bg-hover)] text-left flex items-center gap-2.5 text-[13px] text-[var(--text-primary)] transition-surface focus-ring cursor-pointer"
+            >
+              <svg
+                className="w-4 h-4 text-[var(--text-secondary)] shrink-0"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={1.75}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3.8" y="5.2" width="16.4" height="15" rx="3" />
+                <path d="M3.8 10h16.4M8.4 3.4v3.4M15.6 3.4v3.4" />
+              </svg>
+              <span>相处回顾</span>
             </button>
             <button
               type="button"

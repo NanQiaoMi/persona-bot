@@ -9,10 +9,10 @@ test('发消息，刷新后还在；切换聊天不串', async ({ page }) => {
   await page.reload();
   await expect(bubble(page, /次回答.*今天吃了面/)).toBeVisible();
 
-  await page.getByRole('button', { name: /夏柚/ }).first().click();
+  await page.getByRole('button', { name: /^夏柚/ }).first().click();
   await expect(page.getByPlaceholder('给 夏柚 发消息')).toBeVisible();
   await expect(bubble(page, '今天吃了面')).toHaveCount(0);
-  await page.getByRole('button', { name: /鹿汐/ }).first().click();
+  await page.getByRole('button', { name: /^鹿汐/ }).first().click();
   await expect(bubble(page, /次回答.*今天吃了面/)).toBeVisible();
 });
 

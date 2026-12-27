@@ -10,6 +10,7 @@ import HistoryPanel from "./HistoryPanel";
 import MyMomentsPanel from "./MyMomentsPanel";
 import { useMyMomentUpdates } from "./hooks/useMyMomentUpdates";
 import FavoritesPanel from "./FavoritesPanel";
+import RecapPanel from "./RecapPanel";
 import { useFavorites } from "./hooks/useFavorites";
 import type { FavoriteItem, FavoriteTarget } from "@/lib/chat/favorites";
 import LeftSidebar from "./LeftSidebar";
@@ -246,6 +247,7 @@ handleRestoreHistory,
   const [showHistory, setShowHistory] = useState<{ focus?: Pick<FavoriteItem, "id" | "target" | "chatTitle"> } | null>(null);
   const [showFavorites, setShowFavorites] = useState(false);
   const [showMyMoments, setShowMyMoments] = useState(false);
+  const [showRecap, setShowRecap] = useState(false);
   const myMomentsVersion = useMyMomentUpdates(showMyMoments, () => setShowMyMoments(true));
   const { toggleFavorite } = useFavorites(channel, () => setShowFavorites(true));
   const [showCommandPalette, setShowCommandPalette] = useState(false);
@@ -299,6 +301,7 @@ handleRestoreHistory,
   const sidebarOpenSettings = useStableCallback(() => setShowSettings(true));
   const sidebarOpenFavorites = useStableCallback(() => setShowFavorites(true));
   const sidebarOpenMyMoments = useStableCallback(() => setShowMyMoments(true));
+  const sidebarOpenRecap = useStableCallback(() => setShowRecap(true));
   const sidebarOpenCommandPalette = useStableCallback(() => setShowCommandPalette(true));
   const sidebarOpenCreateBot = useStableCallback(() => setShowCreateBot(true));
   const sidebarToggleTheme = useStableCallback(handleToggleTheme);
@@ -383,6 +386,7 @@ handleRestoreHistory,
           onOpenSettings={sidebarOpenSettings}
           onOpenFavorites={sidebarOpenFavorites}
           onOpenMyMoments={sidebarOpenMyMoments}
+          onOpenRecap={sidebarOpenRecap}
           onOpenCommandPalette={sidebarOpenCommandPalette}
           onOpenCreateBot={sidebarOpenCreateBot}
           theme={theme}
@@ -611,6 +615,18 @@ handleRestoreHistory,
           onClose={() => setShowMyMoments(false)}
         />
       )}
+      {showRecap && (
+        <RecapPanel
+          personas={personas.filter((p) => !p.isMaster && p.slug !== "master-bot")}
+          initialSlug={activeSlug}
+          onOpenMessage={(persona, id) => {
+            setShowRecap(false);
+            if (activeGroupId || activeSlug !== persona.slug) sidebarSelectPersona(persona.slug);
+            setShowHistory({ focus: { id, target: { slug: persona.slug }, chatTitle: persona.name } });
+          }}
+          onClose={() => setShowRecap(false)}
+        />
+      )}
       <CommandPalette
         isOpen={showCommandPalette}
         onClose={() => setShowCommandPalette(false)}
@@ -622,6 +638,7 @@ handleRestoreHistory,
         onOpenSettings={() => setShowSettings(true)}
         onOpenFavorites={() => setShowFavorites(true)}
         onOpenMyMoments={() => setShowMyMoments(true)}
+        onOpenRecap={() => setShowRecap(true)}
         onOpenCreateBot={() => setShowCreateBot(true)}
       />
 
