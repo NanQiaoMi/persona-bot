@@ -3,7 +3,11 @@ import { GATEWAY_URL } from './ports.mjs';
 
 /** 各个检查共用的操作。每个文件开头调用 watchPage()，检查页面不报错、应用不访问外网 */
 const pageErrors: string[] = [];
-export const stats = async () => (await fetch(`${GATEWAY_URL}/stats`)).json() as Promise<{ blocked: string[]; aborted: number }>;
+export const stats = async () => (await fetch(`${GATEWAY_URL}/stats`)).json() as Promise<{
+  blocked: string[];
+  aborted: number;
+  last: { model: string; key: string } | null;
+}>;
 
 export const box = (page: Page) => page.getByPlaceholder(/^给 .+ 发消息/);
 export const messages = (page: Page) => page.locator('.group\\/msg');

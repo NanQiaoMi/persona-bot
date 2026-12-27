@@ -4,8 +4,10 @@ import { act, box, bubble, messages, ready, say, watchPage } from './helpers';
 watchPage();
 
 test('群聊：重新生成、改了重发，只留下最新的一轮', async ({ page, request }) => {
+  // 每次用不同的名字：重复跑时才不会点进另一次建的同名群
+  const name = `重来群${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
   const { group } = await (
-    await request.post('/api/groups', { data: { name: '重来群', memberSlugs: ['chen-ye', 'shen-zhi'] } })
+    await request.post('/api/groups', { data: { name, memberSlugs: ['chen-ye', 'shen-zhi'] } })
   ).json();
   // 群友自己聊起来会插进这一轮后面，这里关掉
   await page.route('**/api/groups/*/ambient', (route) => route.fulfill({ json: { success: true, ok: false } }));
@@ -15,9 +17,14 @@ test('群聊：重新生成、改了重发，只留下最新的一轮', async ({
   );
   await page.goto('/');
   await ready(page);
+  // 开场还没结束时应用不发送，等它过去
+  const opened = page.waitForResponse('**/api/chat/stream');
   await page.getByText(group.name, { exact: true }).first().click();
+  await opened;
   await expect(box(page)).toBeEnabled();
   const idle = () => expect(page.getByRole('button', { name: '停止回复' })).toHaveCount(0, { timeout: 20_000 });
+
+  await idle();
 
   const mine = messages(page).filter({ hasText: /^周末去哪/ });
   await say(page, '周末去哪');
