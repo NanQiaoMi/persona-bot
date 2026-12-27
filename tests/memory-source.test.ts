@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { autoPersistTurnMemory } from '@/lib/persona/auto-memory';
 import { consolidatePersonaEvolution } from '@/lib/persona/evolution';
-import { sourceOfFact, sourceOfQuote } from '@/lib/persona/memory-evidence';
+import { missedVitalFacts, sourceOfFact, sourceOfQuote } from '@/lib/persona/memory-evidence';
 import { applyMemoryAction, parseMemoryItems } from '@/lib/persona/memory-items';
 import { addMemoryWithRetention, archiveExpiredSchedules, memoryKey } from '@/lib/persona/memory-lifecycle';
 import { storageRepo } from '@/lib/storage/repository';
@@ -54,6 +54,66 @@ describe('记忆的出处', () => {
     expect(all.find((i) => i.text === '旧的一条')).not.toHaveProperty('source');
     expect(all.find((i) => i.text.includes('机器人公司'))?.source).toEqual({ quote: '我下个月就从这家公司走人了，去做机器人', messageId: 'u1' });
     expect(all.find((i) => i.text.includes('手术'))?.source).toEqual({ quote: '我妈下周二要做手术，我请假回去', messageId: 'u2' });
+  });
+
+  it('逐句检查标了要紧、却没写进 memories 的，程序补上并带出处', async () => {
+    const long = `${'下班路上堵了很久，车里很闷。'.repeat(12)}其实是因为我外婆上个月走的。后来就到家了。`;
+    await storageRepo.saveConversation(slug, [
+      { id: 'v1', role: 'user', content: '这药得连着吃半年，抗抑郁的', timestamp: at(0) },
+      { id: 'w1', role: 'assistant', content: '我也喜欢海边木栈道', timestamp: at(1) },
+      { id: 'v2', role: 'user', content: '香菜我一口都碰不了', timestamp: at(2) },
+      { id: 'v3', role: 'user', content: '中午吃了碗面', timestamp: at(3) },
+      { id: 'v4', role: 'user', content: long, timestamp: at(4) },
+      { id: 'v5', role: 'user', content: '好啊', timestamp: at(5) },
+    ]);
+    await consolidateWith({
+      lines: { 1: '健康：正在吃抗抑郁的药，要吃半年', 2: '忌口：不能吃香菜', 3: '-', 4: '家人：外婆上个月去世', 5: '住处：喜欢海边木栈道', 9: '健康：没有这一句的事' },
+      memories: [{ text: '完全不吃香菜', quote: '香菜我一口都碰不了' }],
+    });
+    const added = (await items()).filter((i) => i.text !== '旧的一条');
+    expect(added.map((i) => i.text)).toEqual(['完全不吃香菜', '正在吃抗抑郁的药，要吃半年', '外婆上个月去世']);
+    expect(added[1].source).toEqual({ quote: '这药得连着吃半年，抗抑郁的', messageId: 'v1' });
+    expect(added[2].source).toEqual({ quote: '其实是因为我外婆上个月走的。', messageId: 'v4' });
+  });
+
+  it('一条里说了两件事，补上一件不挤掉另一件；没有标点的长消息，原话也截得到那件事', async () => {
+    const long = `${'路上堵了很久车里很闷'.repeat(12)}这药得连着吃半年抗抑郁的${'后来就到家了'.repeat(8)}`;
+    await storageRepo.saveConversation(slug, [
+      { id: 'v1', role: 'user', content: '我对花生过敏。这药得连着吃半年，抗抑郁的', timestamp: at(0) },
+      { id: 'v2', role: 'user', content: '我妈下周二要做手术，我请假回去', timestamp: at(1) },
+    ]);
+    await consolidateWith({ lines: { 1: '健康：正在吃抗抑郁的药，要吃半年', 2: '家人：妈妈下周二要做手术' }, memories: [] });
+    const texts = (await items()).map((i) => i.text);
+    expect(texts.some((x) => x.includes('花生过敏'))).toBe(true);
+    expect(texts.some((x) => x.includes('抗抑郁'))).toBe(true);
+    expect(texts.filter((x) => x.includes('手术'))).toHaveLength(1);
+    const [fact] = missedVitalFacts({ 1: '健康：正在吃抗抑郁的药，要吃半年' }, [{ id: 'l', content: long }], []);
+    expect(fact.source.quote).toContain('抗抑郁');
+    expect(long).toContain(fact.source.quote);
+    expect(fact.source.quote.length).toBeLessThanOrEqual(80);
+  });
+
+  it('当场已经记过的、你说过不要再记的，不会补第二遍；lines 写坏了也照常整理', async () => {
+    await autoPersistTurnMemory(slug, chat[2].content, '');
+    const before = (await items()).length;
+    await storageRepo.updatePersona(slug, (p) => ({ ...p, spec: { ...p.spec!, forgotten: [{ id: 'f', text: '下个月离开公司去做机器人', at: at(0) }] } }));
+    await consolidateWith({ lines: { 1: '工作学业：下个月离开公司去做机器人', 2: '家人：妈妈下周二手术' }, memories: [] });
+    expect((await items()).filter((i) => i.text.includes('手术'))).toHaveLength(1);
+    expect((await items()).filter((i) => i.text.includes('离开公司'))).toHaveLength(0);
+    expect((await items()).length).toBe(before);
+    for (const lines of ['坏了', null, ['健康：x'], { 1: 3, x: '健康：在吃药' }]) {
+      await consolidateWith({ lines, memories: [{ text: '每周三上陶艺课', quote: '我每周三去上陶艺课' }] });
+    }
+    expect((await items()).filter((i) => i.text.includes('陶艺课'))).toHaveLength(1);
+  });
+
+  it('给模型看的聊天里，你的每句话都有编号，TA 的没有', async () => {
+    await consolidateWith({ memories: [] });
+    const prompt = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]!.body)).messages[1].content as string;
+    expect(prompt).toContain(`用户[1]: ${chat[0].content}`);
+    expect(prompt).toContain(`用户[3]: ${chat[3].content}`);
+    expect(prompt).toContain('lines 从 1 到 3 一句都不能跳过');
+    expect(sourceOfQuote('用户[3]: 我每周三去上陶艺课', chat.filter((m) => m.role === 'user')).messageId).toBe('u3');
   });
 
   it('当场记下的指向那条消息；在别人的聊天里被 @ 时只留原话', async () => {

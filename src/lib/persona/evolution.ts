@@ -5,8 +5,17 @@ import {
 } from '@/lib/persona/auto-memory';
 import { analyzeUserChatStyle } from '@/lib/persona/style-loop';
 import { evaluateLastTurn } from '@/lib/persona/feedback-signals';
-import { buildForgottenHint, isForgotten } from '@/lib/persona/memory-items';
-import { isCovered, memoriesWithEvidence, sourceOfFact, sourceOfQuote, type EvidencedMemory } from '@/lib/persona/memory-evidence';
+import { buildForgottenHint, isForgotten, parseMemoryItems } from '@/lib/persona/memory-items';
+import {
+  isCovered,
+  isSupplied,
+  memoriesWithEvidence,
+  missedVitalFacts,
+  sourceOfFact,
+  sourceOfQuote,
+  VITAL_KINDS,
+  type EvidencedMemory,
+} from '@/lib/persona/memory-evidence';
 import {
   addMemoryWithRetention,
   archiveExpiredSchedules,
@@ -262,13 +271,15 @@ export async function consolidatePersonaEvolution(
   let llmSummary = '';
   let usedLLM = false;
   let accepted: EvidencedMemory[] = [];
+  let supplied: ReturnType<typeof missedVitalFacts> = [];
   let review: ReviewOutcome = 'done';
 
   if (canCallUpstream) {
     review = 'unreachable';
     try {
+      let line = 0;
       const transcript = recentMessages
-        .map((m) => `${m.role === 'user' ? '用户' : persona.name}: ${m.content.slice(0, 600)}`)
+        .map((m) => `${m.role === 'user' ? `用户[${(line += 1)}]` : persona.name}: ${m.content.slice(0, 600)}`)
         .join('\n');
 
       const correctionsText = (persona.corrections || [])
@@ -284,9 +295,10 @@ export async function consolidatePersonaEvolution(
         : '贴近当代年轻人微信聊天方式';
 
       const prompt = `请分析以下最近对话与用户纠偏，同时完成「长期记忆提取」「相处习惯」「对话风格自省改进（去除 AI 味与多余 emoji，${styleTargetHint}）」「温和人格演进与外貌约定提炼」。
-只输出严格 JSON，不要额外解释：
+只输出严格 JSON，不要额外解释。先写 lines，再写其余的：
 {
-  "memories": [{ "text": "简短长期事实或用户偏好（最多 6 条，不要一次性寒暄）", "quote": "能证明它的用户原话，从「用户:」开头的行里逐字摘抄，不带「用户:」" }],
+  "lines": { "1": "健康：在吃降压药", "2": "-" },
+  "memories": [{ "text": "简短长期事实或用户偏好（最多 8 条，不要一次性寒暄；lines 里标了要紧的都要写）", "quote": "能证明它的用户原话，从「用户[编号]:」开头的行里逐字摘抄，不带「用户[编号]:」" }],
   "habits": [{ "text": "用户希望的相处方式或反复出现的习惯（最多 3 条）", "quote": "能证明它的用户原话，要求同上" }],
   "styleRules": ["对比对方说话方式（平均 ${userStyle.avgCharLength} 字、emoji 频率 ${userStyle.emojiPerMsg}）与你的回复，指出哪句太书面/太像AI/emoji太多，并给出下一轮说话方式改进规则（最多 2 条）"],
   "newPersonalityTags": ["从近期互动自然显现的新性格标签（2~6字中文，最多2个，不与已有标签重复）"],
@@ -308,6 +320,7 @@ export async function consolidatePersonaEvolution(
   },
   "summary": "20字以内的本次整理摘要"
 }
+注意：lines 从 1 到 ${line} 一句都不能跳过，编号就是「用户[编号]」。用户在那句里说了自己或家人的要紧事，就写「类别：事情」（30 字以内），类别只能是${VITAL_KINDS.join('、')}；普通闲聊、问句、玩笑、假设和说别人的都写「-」。过几个月就不用记得的当天琐事也写「-」：开会、加班、吃了什么、累了困了不算；辞职、换工作、确诊、手术、分手才算。上面的 1、2 只是格式示例。
 注意：traitDeltas 仅对本次对话明显体现变化趋势的维度给 [-0.08, 0.08] 之间的微调值，未体现变化填 0 即可。
 注意：memories、habits、userImpression 只写用户在下面「近期对话」里亲口说过或答应过的事。${persona.name} 自己的喜好和经历不算用户的，也不要写成「共同喜欢」；找不到用户原话的就不要写。过敏、忌口、健康、家人、搬家换工作这类重要的事优先写进 memories。
 
@@ -339,6 +352,7 @@ ${transcript}`;
       else review = 'badOutput';
       const content = answer ?? '';
       const parsed = parseJsonFromLlmOutput<{
+        lines?: unknown;
         memories?: unknown[];
         habits?: unknown[];
         styleRules?: unknown[];
@@ -360,9 +374,17 @@ ${transcript}`;
                 .slice(0, max)
             : [];
         const said = userMessages.map((m) => m.content);
-        accepted = memoriesWithEvidence(parsed.memories, said);
+        accepted = memoriesWithEvidence(parsed.memories, said)
+          .filter(({ text }) => text.trim().length >= 4 && text.trim().length <= 120)
+          .slice(0, 8);
         for (const { text, quote } of accepted) sources.set(text.trim(), sourceOfQuote(quote, userMessages));
-        candidateMemories = cleanList(accepted.map((m) => m.text), 6);
+        candidateMemories = accepted.map((m) => m.text.trim());
+        const known = parseMemoryItems(persona.memoriesMd, persona.spec?.memoryStats);
+        supplied = missedVitalFacts(parsed.lines, userMessages, accepted, known);
+        for (const { text, source } of supplied) {
+          candidateMemories.push(text);
+          sources.set(text, source);
+        }
         candidateHabits = memoriesWithEvidence(parsed.habits, said)
           .filter(({ text }) => text.trim().length >= 4 && text.trim().length <= 120)
           .slice(0, 4);
@@ -418,7 +440,7 @@ ${transcript}`;
   // Always run pure-TS heuristic fallback/supplement so offline & Vitest remain deterministic
   for (const msg of userMessages) {
     for (const fact of extractMemorableFacts(msg.content)) {
-      if (candidateMemories.includes(fact) || isCovered(fact, accepted)) continue;
+      if (candidateMemories.includes(fact) || isCovered(fact, accepted) || isSupplied(fact, msg.id, supplied)) continue;
       candidateMemories.push(fact);
       sources.set(fact, sourceOfFact(fact, msg));
     }
