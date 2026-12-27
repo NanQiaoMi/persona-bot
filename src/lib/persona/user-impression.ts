@@ -77,7 +77,8 @@ export function mergeUserImpression(
 const ASK_NAME =
   /^(?:那|你|以后|下次|就|还是|也|都|可以|直接|请|平时|要不|对了|嗯|好|朋友们?|大家|他们|家里人?|同学们?|同事们?)*(?:叫|喊)我[「“"'『]?([^「」『』“”"']{1,10})[」”"'』]?$/;
 /** 「叫我起床」「叫我去开会」说的是让人做事，不是称呼 */
-const NOT_NAME = /^(?:去|过|起|干|做|帮|回|吃|别|一声|一下|写|开|加|出|给|把|看|交|滚|等|早点|先|来.{2,}|什么|怎么|啥)|[吗呢?？]$/;
+const NOT_NAME =
+  /^(?:去.*|过[去来]|起[床来]|干(?:活|嘛|啥)|做(?:饭|事|作业|.{3,})|帮.+|回(?:家|去|来|你|话|复|.*电话)|吃(?:饭|药|.饭|.{3,})|别.*|一[声下].*|写(?:作业|代码|报告|东西|稿子?)|开(?:会|门|车|始|机|灯|.{3,})|加(?:班|油|.{3,})|出(?:去|来|门|差)|给.+|把.+|看(?:看|.{2,})|交(?:.{2,})|滚|等.+|早点.*|先.+|来.{2,}|什么.*|怎么.*|啥.*)$|[吗呢?？]$/;
 
 /** 你亲口说的称呼（「叫我小橘就好」）；「别叫我宝宝」这样的不算。说了几次取最后一次 */
 export function extractNickname(messages: Array<{ role: string; content: string }>): string | undefined {
@@ -85,8 +86,9 @@ export function extractNickname(messages: Array<{ role: string; content: string 
   for (const m of messages) {
     if (m.role !== 'user' || typeof m.content !== 'string') continue;
     for (const clause of m.content.split(/[\s，,。.！!；;~～、]+/)) {
-      const name = clause.match(ASK_NAME)?.[1].replace(/(?:就好|就行|就可以|好了|吧|呀|啦|哦|啊|嘛)+$/, '').trim();
-      if (name && !NOT_NAME.test(name)) nickname = name;
+      const quoted = clause.match(/^[^别不]*(?:叫|喊)我[「“"'『]([^「」『』“”"']{1,10})[」”"'』]/)?.[1];
+      const name = quoted ?? clause.match(ASK_NAME)?.[1].replace(/(?:就好|就行|就可以|好了|吧|呀|啦|哦|啊|嘛)+$/, '').trim();
+      if (name && (quoted || !NOT_NAME.test(name))) nickname = name;
     }
   }
   return nickname;

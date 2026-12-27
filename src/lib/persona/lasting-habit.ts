@@ -15,10 +15,15 @@ const STANDING = [
 ];
 const LIKES = '(?<!你|你也|你们|你很|你还)(?:喜欢|讨厌|偏爱|离不开|戒不掉|受不了|最烦|最怕)|(?<!你)(?:最|超|很|挺|特别|也|还|就|真)爱(?!你|我)|我(?:真的?)?爱(?!你)|爱(?:吃|喝|看|听|玩)|不(?:太)?(?:敢|喜欢|爱|习惯)|我[^，。你]{0,4}不(?:吃|喝|碰)';
 const ASKS = '(?<![特告分级性区个离送道])别(?!人|的|提了|说了|急|处|墅|扭|致|名|是)|不要|不许|不准|不用(?:跟|给|一直|老|每)|(?:^|[，。\\s你就都后])(?:叫|喊)我|以后(?:你|就|别|都|叫|少|多)|记得(?:提醒|叫|喊|回|告诉)|(?:回|说|发|等|听|陪|提醒|哄|夸)(?:一)?我|你(?:可以|要|得|能)[^，。]{0,8}(?:一?点|就行|就好)|[少多](?:发|说|问|夸|回|用)';
-const LASTING = new RegExp([...STANDING, LIKES, ASKS].join('|'));
+const LASTING = new RegExp([...STANDING, LIKES].join('|'));
+const REQUEST = new RegExp(ASKS);
+/** 只管这一回的要求：「今天别等我」 */
+const THIS_TIME = /今[天早晚](?!开始|起)|明[天早晚]|后天|这次|这回|这会儿?|现在/;
 
-/** 假设、转述，或说的是别人 */
-const NOT_YOURS = /要是|如果|假如|万一|梦见|梦到|他说|她说|^(?:他|她|它|(?:我们?的?)?(?:老板|领导|同事|同学|室友|朋友|邻居|爸|妈|哥|姐|弟|妹))/;
+/** 「如果我没回消息，不要一直催我」是长期要求，光有假设不算 */
+const SUPPOSE = /(?<![主只])要是|如果|假如|万一/;
+/** 转述，或说的是别人 */
+const NOT_YOURS = /梦见|梦到|他说|她说|^(?:他|她|它|(?:我们?的?)?(?:老板|领导|同事|同学|室友|朋友|邻居|爸|妈|哥|姐|弟|妹))/;
 /** 明显只是这一次，或在问 TA */
 const ONE_OFF =
   /今[天早晚]|昨[天晚]|明[天早晚]|后天|刚|正在|这周|下周|上周|这个?月|下个?月|上个?月|月底|最近|待会|一会|等下|等会|马上|突然|差点|还没|准备|打算|晚点|我先|(?:^|，)我去(?!哪)|看到|听到|有人|了(?!会|就|才|也)|[^，。]在[^，。]{1,4}$|什么|怎么|干嘛|干啥|[吗呢?？]/;
@@ -31,6 +36,8 @@ const PLATITUDE =
 /** text 是模型写的那条，quote 是它引用的你的原话 */
 export function isLastingHabit({ text, quote }: { text: string; quote: string }): boolean {
   if (NOT_YOURS.test(quote)) return false;
+  if (REQUEST.test(quote) && !THIS_TIME.test(quote)) return true;
+  if (SUPPOSE.test(quote)) return false;
   if (LASTING.test(quote)) return true;
   return ABOUT_YOU.test(quote) && !ONE_OFF.test(quote) && !PLATITUDE.test(text);
 }
