@@ -138,6 +138,19 @@ describe('记忆的出处', () => {
     expect((await load()).spec!.userImpression!.nickname).toBe('小满');
   });
 
+  it('只引了一次性的话，不算习惯，也不算对你的观察；没有模型时不靠关键词猜', async () => {
+    await storageRepo.saveConversation(slug, [
+      { id: 'u1', role: 'user', content: '今天开了三个会，买了杯冰美式', timestamp: at(0) },
+      { id: 'u2', role: 'user', content: '又加班到十点，累死', timestamp: at(1) },
+      { id: 'u3', role: 'user', content: '我难受的时候你别讲道理', timestamp: at(2) },
+    ]);
+    const guess = [{ text: '会主动分享日常', quote: '今天开了三个会' }, { text: '难受时先听着，不讲道理', quote: '我难受的时候你别讲道理' }];
+    await consolidateWith({ habits: guess, userImpression: { observedHabits: guess } });
+    const { spec } = await load();
+    expect(spec!.learned.filter((l) => l.kind === 'habit').map((l) => l.text)).toEqual(['难受时先听着，不讲道理']);
+    expect(spec!.userImpression!.observedHabits).toEqual(['难受时先听着，不讲道理']);
+  });
+
   it('合并、修改、删除再放回、日程归档，出处都跟着走', () => {
     const source = { quote: '原话', messageId: 'u1' };
     const first = addMemoryWithRetention('', '用户喜欢喝冰美式咖啡', {}, { source });
