@@ -1,5 +1,6 @@
 "use client";
 
+import { lastTurnCreatedBot, regenerableReplyId } from "@/lib/chat/last-turn";
 import { stopReading } from "@/lib/ui/read-aloud";
 import { useCallback, useEffect, useState } from "react";
 import SplashScreen, { shouldShowSplash } from "./SplashScreen";
@@ -79,7 +80,6 @@ export default function GrokWorkspace({ initialSlug }: GrokWorkspaceProps) {
     activeGroupId,
     messages,
     activeMode,
-    activeGroupIdRef,
   } = channel;
   const { sidebarDrafts, input, setInput, currentDraftKey, setDraft } = useDrafts(channel);
   const { handleToggleTheme, theme } = useWorkspaceTheme();
@@ -467,11 +467,11 @@ handleRestoreHistory,
             !streaming &&
             messages.length > 0 &&
             streamNotice.channel === currentDraftKey &&
-            // 群里已经有人用离线话术接过话时，没有可以重发的内容
-            (!activeGroupId || messages[messages.length - 1].role === "user")
+            // 群里这一轮没有能换掉的回复时（比如刚建群的开场），没有可以重发的内容
+            (!activeGroupId || messages[messages.length - 1].role === "user" || (regenerableReplyId(messages) && !lastTurnCreatedBot(messages)))
               ? () => {
                   setStreamNotice(null);
-                  if (messages[messages.length - 1]?.role === "assistant" && !activeGroupIdRef.current) {
+                  if (messages[messages.length - 1]?.role === "assistant") {
                     void handleRegenerate();
                   } else {
                     // 断线时后台可能已经写完并存下回复：带上标记，换掉它而不是再多一条

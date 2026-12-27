@@ -82,6 +82,9 @@ interface GroupMessageRowProps {
   onToggleFavorite?: () => void;
   onSpeak?: () => void;
   speaking?: boolean;
+  /** 只有最后一轮的最后一条有 */
+  onRegenerate?: () => void;
+  regenerating?: boolean;
 }
 
 const BUBBLE_CLASS = GROUP_BUBBLE_SURFACE;
@@ -101,6 +104,8 @@ export function GroupMessageRow({
   onToggleFavorite,
   onSpeak,
   speaking,
+  onRegenerate,
+  regenerating,
 }: GroupMessageRowProps) {
   const bot = msg.fromBot;
   const text = msg.content || "";
@@ -173,10 +178,12 @@ export function GroupMessageRow({
           {text.trim() && (
             <MessageActions
               copyText={text}
-              open={actionsOpen}
+              open={actionsOpen || Boolean(regenerating)}
               onQuote={onQuote}
               onSpeak={onSpeak}
               speaking={speaking}
+              onRegenerate={onRegenerate}
+              regenerating={regenerating}
               favorited={Boolean(msg.favoritedAt)}
               onToggleFavorite={onToggleFavorite}
             />

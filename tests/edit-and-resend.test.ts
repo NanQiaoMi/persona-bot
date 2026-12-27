@@ -197,10 +197,9 @@ describe('改了重发', () => {
     expect(list[0].content).toBe('大家分别说说晚上喝什么');
   }, 15_000);
 
-  it('群聊、空内容、格式不对都拒绝', async () => {
+  it('空内容、格式不对都拒绝', async () => {
     expect((await edit('   ')).status).toBe(400);
     expect((await edit('好', { editOf: 'u1' })).status).toBe(400);
-    expect((await edit('好', { groupId: 'g1' })).status).toBe(400);
   });
 });
 

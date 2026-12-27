@@ -2013,6 +2013,20 @@ export class UnifiedStorageRepository {
     });
   }
 
+  /** 群聊重新生成 / 改了重发：在同一把锁里把旧的一轮换成新的。userId 只在改了重发时给，换掉你原来那句 */
+  async replaceGroupTurn(
+    id: string,
+    old: { userId?: string; replyIds: string[] },
+    newMessages: ConversationMessage[]
+  ): Promise<void> {
+    const replies = new Set(old.replyIds);
+    await this.withLock(`group-conv:${sanitizeSlug(id)}`, async () => {
+      const existing = await this.getGroupConversation(id, 0);
+      const kept = existing.filter((m) => (m.role === 'user' ? m.id !== old.userId : !replies.has(m.id)));
+      await this.writeGroupConversationFile(id, [...kept, ...newMessages]);
+    });
+  }
+
   async appendGroupMessages(
     id: string,
     newMessages: ConversationMessage[]

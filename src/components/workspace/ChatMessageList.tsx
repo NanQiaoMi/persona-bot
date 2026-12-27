@@ -234,12 +234,36 @@ function ChatMessageList({
                           onToggleFavorite={() => toggleFavorite(msg)}
                           onSpeak={() => speak(msg.id, msg.fromBot?.slug, messageSpeech(msg))}
                           speaking={readingId === msg.id}
+                          onRegenerate={
+                            msg.id === regenerableId
+                              ? () => {
+                                  setEditing(null);
+                                  setRegeneratingId(regeneratingId === msg.id ? null : msg.id);
+                                }
+                              : undefined
+                          }
+                          regenerating={msg.id === regenerableId && regeneratingId === msg.id}
                           botCreatedExists={
                             msg.botCreated
                               ? personas.some((p) => p.slug === msg.botCreated!.slug)
                               : undefined
                           }
                         />
+                        {msg.id === regenerableId && regeneratingId === msg.id && (
+                          <div className="pl-[46px]">
+                            <RegeneratePanel
+                              isGroup
+                              losesFavorite={lastTurnHasFavorite(messages)}
+                              currentMode={activeMode}
+                              onPick={(mode) => {
+                                setRegeneratingId(null);
+                                setOpenActionsKey(null);
+                                onRegenerate(mode);
+                              }}
+                              onClose={() => setRegeneratingId(null)}
+                            />
+                          </div>
+                        )}
                       </div>
                     </Fragment>
                   );
