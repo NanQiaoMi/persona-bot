@@ -68,6 +68,26 @@ const wordsOf = (text: string): string[] => {
   return [...pairs.filter((p) => !COMMON_PAIRS.has(p)), ...(text.toLowerCase().match(/[a-z]{3,}|\d+/g) ?? [])];
 };
 
+/** 出处只能是原话：长消息取说到这件事的那一句，一句还太长就取最贴近的那一段 */
+function excerptOf(content: string, relevance: (text: string) => number): string {
+  const whole = content.replace(/\s+/g, ' ').trim();
+  if (whole.length <= QUOTE_MAX) return whole;
+  const best = (list: string[]) => list.reduce((a, b) => (relevance(b) > relevance(a) ? b : a)).trim();
+  const sentence = best(whole.match(/[^。！!？?；;]+[。！!？?；;]*/g) ?? [whole]);
+  if (sentence.length <= QUOTE_MAX) return sentence;
+  const step = QUOTE_MAX / 4;
+  const starts = Array.from({ length: Math.ceil((sentence.length - QUOTE_MAX) / step) }, (_, i) => i * step);
+  return best([...starts, sentence.length - QUOTE_MAX].map((at) => sentence.slice(at, at + QUOTE_MAX)));
+}
+
+/** 本机规则摘出的这件事，就是刚补上的那件：同一条消息、说法对得上。同一条里的另一件事不算 */
+export function isSupplied(fact: string, messageId: string | undefined, supplied: Array<{ text: string; source: MemorySource }>): boolean {
+  const words = new Set(wordsOf(fact.replace(/^[^：]{2,6}：/, '')));
+  return supplied.some(
+    (s) => Boolean(messageId) && s.source.messageId === messageId && new Set(wordsOf(s.text).filter((w) => words.has(w))).size >= 2
+  );
+}
+
 /**
  * 模型逐句检查时标了要紧、却没写进 memories 的，由程序补上：模型常常只挑一两件写，提醒它也没用。
  * lines 的键是第几句（从 1 起）。写的内容要和那句话对得上，对不上的不要；known 里已经记着的不重复补。
@@ -95,11 +115,7 @@ export function missedVitalFacts<T extends Said>(
     ) {
       return [];
     }
-    // 出处只能是原话：长消息取说到这件事的那一句
-    const whole = message.content.replace(/\s+/g, ' ').trim();
-    const sentences = whole.match(/[^。！!？?；;]+[。！!？?；;]*/g) ?? [whole];
-    const quote = whole.length <= QUOTE_MAX ? whole : sentences.reduce((best, s) => (shared(s) > shared(best) ? s : best)).trim().slice(0, QUOTE_MAX);
-    return [{ text, source: { quote, ...(message.id ? { messageId: message.id } : {}) } }];
+    return [{ text, source: { quote: excerptOf(message.content, shared), ...(message.id ? { messageId: message.id } : {}) } }];
   });
 }
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { autoPersistTurnMemory } from '@/lib/persona/auto-memory';
 import { consolidatePersonaEvolution } from '@/lib/persona/evolution';
-import { sourceOfFact, sourceOfQuote } from '@/lib/persona/memory-evidence';
+import { missedVitalFacts, sourceOfFact, sourceOfQuote } from '@/lib/persona/memory-evidence';
 import { applyMemoryAction, parseMemoryItems } from '@/lib/persona/memory-items';
 import { addMemoryWithRetention, archiveExpiredSchedules, memoryKey } from '@/lib/persona/memory-lifecycle';
 import { storageRepo } from '@/lib/storage/repository';
@@ -74,6 +74,23 @@ describe('记忆的出处', () => {
     expect(added.map((i) => i.text)).toEqual(['完全不吃香菜', '正在吃抗抑郁的药，要吃半年', '外婆上个月去世']);
     expect(added[1].source).toEqual({ quote: '这药得连着吃半年，抗抑郁的', messageId: 'v1' });
     expect(added[2].source).toEqual({ quote: '其实是因为我外婆上个月走的。', messageId: 'v4' });
+  });
+
+  it('一条里说了两件事，补上一件不挤掉另一件；没有标点的长消息，原话也截得到那件事', async () => {
+    const long = `${'路上堵了很久车里很闷'.repeat(12)}这药得连着吃半年抗抑郁的${'后来就到家了'.repeat(8)}`;
+    await storageRepo.saveConversation(slug, [
+      { id: 'v1', role: 'user', content: '我对花生过敏。这药得连着吃半年，抗抑郁的', timestamp: at(0) },
+      { id: 'v2', role: 'user', content: '我妈下周二要做手术，我请假回去', timestamp: at(1) },
+    ]);
+    await consolidateWith({ lines: { 1: '健康：正在吃抗抑郁的药，要吃半年', 2: '家人：妈妈下周二要做手术' }, memories: [] });
+    const texts = (await items()).map((i) => i.text);
+    expect(texts.some((x) => x.includes('花生过敏'))).toBe(true);
+    expect(texts.some((x) => x.includes('抗抑郁'))).toBe(true);
+    expect(texts.filter((x) => x.includes('手术'))).toHaveLength(1);
+    const [fact] = missedVitalFacts({ 1: '健康：正在吃抗抑郁的药，要吃半年' }, [{ id: 'l', content: long }], []);
+    expect(fact.source.quote).toContain('抗抑郁');
+    expect(long).toContain(fact.source.quote);
+    expect(fact.source.quote.length).toBeLessThanOrEqual(80);
   });
 
   it('当场已经记过的、你说过不要再记的，不会补第二遍；lines 写坏了也照常整理', async () => {

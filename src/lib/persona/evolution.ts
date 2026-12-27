@@ -8,6 +8,7 @@ import { evaluateLastTurn } from '@/lib/persona/feedback-signals';
 import { buildForgottenHint, isForgotten, parseMemoryItems } from '@/lib/persona/memory-items';
 import {
   isCovered,
+  isSupplied,
   memoriesWithEvidence,
   missedVitalFacts,
   sourceOfFact,
@@ -270,6 +271,7 @@ export async function consolidatePersonaEvolution(
   let llmSummary = '';
   let usedLLM = false;
   let accepted: EvidencedMemory[] = [];
+  let supplied: ReturnType<typeof missedVitalFacts> = [];
   let review: ReviewOutcome = 'done';
 
   if (canCallUpstream) {
@@ -378,10 +380,10 @@ ${transcript}`;
         for (const { text, quote } of accepted) sources.set(text.trim(), sourceOfQuote(quote, userMessages));
         candidateMemories = accepted.map((m) => m.text.trim());
         const known = parseMemoryItems(persona.memoriesMd, persona.spec?.memoryStats);
-        for (const { text, source } of missedVitalFacts(parsed.lines, userMessages, accepted, known)) {
+        supplied = missedVitalFacts(parsed.lines, userMessages, accepted, known);
+        for (const { text, source } of supplied) {
           candidateMemories.push(text);
           sources.set(text, source);
-          accepted.push({ text, quote: source.quote });
         }
         candidateHabits = memoriesWithEvidence(parsed.habits, said)
           .filter(({ text }) => text.trim().length >= 4 && text.trim().length <= 120)
@@ -438,7 +440,7 @@ ${transcript}`;
   // Always run pure-TS heuristic fallback/supplement so offline & Vitest remain deterministic
   for (const msg of userMessages) {
     for (const fact of extractMemorableFacts(msg.content)) {
-      if (candidateMemories.includes(fact) || isCovered(fact, accepted)) continue;
+      if (candidateMemories.includes(fact) || isCovered(fact, accepted) || isSupplied(fact, msg.id, supplied)) continue;
       candidateMemories.push(fact);
       sources.set(fact, sourceOfFact(fact, msg));
     }
