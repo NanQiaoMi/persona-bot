@@ -142,7 +142,7 @@ async function snapshot(): Promise<Record<string, string>> {
   const walk = async (dir: string) => {
     for (const e of await fs.readdir(dir, { withFileTypes: true })) {
       const full = path.join(dir, e.name);
-      const rel = path.relative(root, full);
+      const rel = path.relative(root, full).split(path.sep).join('/');
       if (/^\.data\/(backup-work|restore-rollback)/.test(rel)) continue;
       if (e.isDirectory()) await walk(full);
       else out[rel] = (await fs.readFile(full)).toString('base64');

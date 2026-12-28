@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { fs, path } from '@/lib/node-io';
+import { fs, path, renameFile } from '@/lib/node-io';
 import { EMBEDDED_IMAGE_MARK, externalizePhotos } from '@/lib/media/user-photo';
 import type { ConversationMessage } from '@/lib/storage/types';
 
@@ -110,7 +110,7 @@ export async function externalizeArchivedPhotos(dir: string): Promise<number> {
       const tmp = `${file}.${crypto.randomUUID()}.tmp`;
       try {
         await fs.writeFile(tmp, lines.join('\n'), 'utf-8');
-        await fs.rename(tmp, file);
+        await renameFile(tmp, file);
       } catch (err) {
         await fs.rm(tmp, { force: true }).catch(() => {});
         throw err;
@@ -135,7 +135,7 @@ export function joinHistory(
 export async function setAsideHistory(dir: string, recent: ConversationMessage[]): Promise<void> {
   if (recent.length === 0 && (await listSegments(dir)).length === 0) return;
   await appendToArchive(dir, recent);
-  await fs.rename(path.join(dir, ARCHIVE_DIR), path.join(dir, `${ARCHIVE_DIR}-replaced-${Date.now()}`));
+  await renameFile(path.join(dir, ARCHIVE_DIR), path.join(dir, `${ARCHIVE_DIR}-replaced-${Date.now()}`));
 }
 
 /** 清空过的聊天在回收区保留多久，到期自动彻底删除（与图片回收一致） */
@@ -174,12 +174,12 @@ export async function moveToCleared(
   }
   // 导入时换下来的旧记录也属于这个聊天，一起放进去，恢复时再放回来
   for (const name of await listReplaced(dir)) {
-    await fs.rename(path.join(dir, name), path.join(dir, ARCHIVE_DIR, name));
+    await renameFile(path.join(dir, name), path.join(dir, ARCHIVE_DIR, name));
   }
   const taken = new Set(await listClearedIds(dir));
   let id = nowMs;
   while (taken.has(String(id))) id += 1;
-  await fs.rename(path.join(dir, ARCHIVE_DIR), path.join(dir, `${ARCHIVE_DIR}-cleared-${id}`));
+  await renameFile(path.join(dir, ARCHIVE_DIR), path.join(dir, `${ARCHIVE_DIR}-cleared-${id}`));
   return String(id);
 }
 
@@ -220,15 +220,15 @@ export async function restoreCleared(
   // 清空之后又攒出来的归档已经并进来了：先挪开，换好了再删
   const superseded = path.join(dir, `${ARCHIVE_DIR}-superseded`);
   await fs.rm(superseded, { recursive: true, force: true });
-  await fs.rename(path.join(dir, ARCHIVE_DIR), superseded).catch((err: NodeJS.ErrnoException) => {
+  await renameFile(path.join(dir, ARCHIVE_DIR), superseded).catch((err: NodeJS.ErrnoException) => {
     if (err.code !== 'ENOENT') throw err;
   });
-  await fs.rename(path.join(dir, folder), path.join(dir, ARCHIVE_DIR));
+  await renameFile(path.join(dir, folder), path.join(dir, ARCHIVE_DIR));
   await fs.rm(superseded, { recursive: true, force: true });
 
   await fs.rm(path.join(dir, ARCHIVE_DIR, EXTRA_FILE), { force: true });
   for (const name of await listReplaced(path.join(dir, ARCHIVE_DIR))) {
-    await fs.rename(path.join(dir, ARCHIVE_DIR, name), path.join(dir, name));
+    await renameFile(path.join(dir, ARCHIVE_DIR, name), path.join(dir, name));
   }
   return { messages: await readArchive(dir), extra };
 }

@@ -1,4 +1,4 @@
-import { fs, path } from '@/lib/node-io';
+import { fs, path, renameFile } from '@/lib/node-io';
 import { autoBackupDir, runAutoBackupIfDue } from '@/lib/backup/auto-backup';
 import { backupWorkDir, purgeExpiredBackupData } from '@/lib/backup/backup';
 import { GENERATED_MEDIA_DIR } from '@/lib/grok/image-generator';
@@ -171,7 +171,7 @@ export async function trashMedia(names: string[], nowMs = Date.now()): Promise<s
     // 先备好缩略图，回收列表里还能看到是哪张
     await ensureThumbnail(GENERATED_MEDIA_DIR, name).catch(() => null);
     try {
-      await fs.rename(path.join(GENERATED_MEDIA_DIR, name), path.join(trashDir(), `${nowMs}__${name}`));
+      await renameFile(path.join(GENERATED_MEDIA_DIR, name), path.join(trashDir(), `${nowMs}__${name}`));
       moved.push(name);
     } catch (err) {
       if (!isMissing(err)) throw err;
@@ -210,7 +210,7 @@ export async function restoreOriginals(names: string[]): Promise<string[]> {
   for (const entry of await listTrash()) {
     if (!entry.original || !wanted.has(entry.name)) continue;
     await storageRepo.withLock(`media:${entry.name}`, () =>
-      fs.rename(path.join(trashDir(), entry.file), path.join(GENERATED_MEDIA_DIR, entry.name))
+      renameFile(path.join(trashDir(), entry.file), path.join(GENERATED_MEDIA_DIR, entry.name))
     );
     restored.push(entry.name);
   }

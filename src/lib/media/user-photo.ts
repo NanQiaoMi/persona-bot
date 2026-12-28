@@ -5,7 +5,7 @@
  * 和生成的图不同，这些照片没法重新生成，所以备份总会带上它们（见 isUserPhotoFile 的用处）。
  */
 import crypto from 'crypto';
-import { fs, path } from '@/lib/node-io';
+import { fs, path, renameFile } from '@/lib/node-io';
 import { imageExtOf } from './image-format';
 import { GENERATED_MEDIA_DIR } from './media-dir';
 
@@ -40,7 +40,7 @@ export async function saveUserPhoto(data: Buffer): Promise<string | null> {
     } finally {
       await file.close();
     }
-    await fs.rename(tmp, target);
+    await renameFile(tmp, target);
   } catch (err) {
     await fs.rm(tmp, { force: true }).catch(() => {});
     throw err;

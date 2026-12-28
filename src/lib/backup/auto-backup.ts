@@ -5,7 +5,7 @@
  * 这里只读写 .data/auto-backups/ 里自己命名的文件，你手动下载的备份不归它管。
  */
 import crypto from 'crypto';
-import { fs, path } from '@/lib/node-io';
+import { fs, path, renameFile } from '@/lib/node-io';
 import { BackupError, type BackupPreview, backupWorkDir, cancelRestore, createBackupStream, inspectBackup } from '@/lib/backup/backup';
 import { resolveDataRoot, storageRepo } from '@/lib/storage/repository';
 
@@ -141,7 +141,7 @@ export async function runAutoBackupIfDue(clock: () => number = Date.now): Promis
     const handle = await fs.open(partial, 'r+');
     await handle.sync().finally(() => handle.close());
     const id = String(madeAt);
-    await fs.rename(partial, fileOf(id));
+    await renameFile(partial, fileOf(id));
     s.failure = undefined;
     await rotate(nowMs);
     return id;

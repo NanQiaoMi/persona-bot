@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET, POST } from '@/app/api/media/cleanup/route';
 import { GENERATED_MEDIA_DIR } from '@/lib/grok/image-generator';
 import {
@@ -91,9 +91,14 @@ describe('还在用的图不会被列为可清理', () => {
     await addImage('photo_1_x.png');
     const locked = path.join(root, 'exes', 'lu-xi', 'conversations.json');
     await fs.writeFile(locked, '[]');
-    await fs.chmod(locked, 0o000);
-    if (process.getuid?.() !== 0) await expect(trashMedia(['photo_1_x.png'])).rejects.toThrow();
-    await fs.chmod(locked, 0o600);
+    // 不用 chmod：Windows 和 root 都不受它限制
+    const readFile = fs.readFile;
+    const spy = vi.spyOn(fs, 'readFile').mockImplementation(((file: string, ...rest: never[]) =>
+      file === locked
+        ? Promise.reject(Object.assign(new Error('denied'), { code: 'EACCES' }))
+        : readFile(file, ...rest)) as typeof fs.readFile);
+    await expect(trashMedia(['photo_1_x.png'])).rejects.toThrow('denied');
+    spy.mockRestore();
     await fs.rm(path.join(root, 'exes'), { recursive: true });
     await expect(trashMedia(['photo_1_x.png'])).rejects.toThrow();
     expect(await exists(path.join(GENERATED_MEDIA_DIR, 'photo_1_x.png'))).toBe(true);
