@@ -102,7 +102,8 @@ describe('Persona eval: offline fallback regression across builtin presets', () 
         minDeAI: Math.min(...scores.map((x) => x.deAI)),
       });
     });
-    if (process.env.PERSONA_EVAL_REPORT) {
+    // 用 npm 自带的命令名判断，不在命令里设环境变量：那种写法 Windows 不认
+    if (process.env.npm_lifecycle_event === 'eval:persona') {
       console.table(rows);
     }
     expect(rows.length).toBe(BUILTIN_PRESETS.length);

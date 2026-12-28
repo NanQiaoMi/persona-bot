@@ -430,7 +430,8 @@ async function run() {
   if (out) writeFileSync(out, JSON.stringify({ model, results }, null, 2));
 }
 
-main().then(
+// 要等它跑完：vite-node 执行完文件就会关掉模块加载
+await main().then(
   () => process.exit(0),
   (err) => {
     console.error(err instanceof Error ? err.message : err);
