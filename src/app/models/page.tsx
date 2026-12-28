@@ -222,7 +222,7 @@ export default function ModelsPage() {
         {/* Header */}
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-2">API 模型价格表</h1>
-          <p className="text-[#999999]">共 {totalModels} 个模型，{freeModels} 个免费，{modelGroups.length} 个渠道分组</p>
+          <p className="text-[var(--text-secondary)]">共 {totalModels} 个模型，{freeModels} 个免费，{modelGroups.length} 个渠道分组</p>
         </div>
 
         {/* Channel Filters */}
@@ -232,7 +232,7 @@ export default function ModelsPage() {
             className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
               selectedGroup === 'all'
                 ? 'bg-[#07C160] text-white'
-                : 'bg-white text-[#666666] border border-[#E5E5E5] hover:border-[#07C160]'
+                : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border border-[var(--border-strong)] hover:border-[#07C160]'
             }`}
           >
             全部 ({totalModels})
@@ -244,7 +244,7 @@ export default function ModelsPage() {
               className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
                 selectedGroup === group.id
                   ? 'bg-[#07C160] text-white'
-                  : 'bg-white text-[#666666] border border-[#E5E5E5] hover:border-[#07C160]'
+                  : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border border-[var(--border-strong)] hover:border-[#07C160]'
               }`}
             >
               {group.emoji} {group.name} ({group.models.length})
@@ -254,13 +254,13 @@ export default function ModelsPage() {
 
         {/* Tag Filters */}
         <div className="flex flex-wrap gap-2 mb-6">
-          <span className="text-sm text-[#999999] py-1">标签：</span>
+          <span className="text-sm text-[var(--text-secondary)] py-1">标签：</span>
           <button
             onClick={() => setSelectedTag(null)}
             className={`px-3 py-1 rounded-full text-xs font-medium transition-all ${
               selectedTag === null
                 ? 'bg-[#576B95] text-white'
-                : 'bg-[#F0F0F0] text-[#666666] hover:bg-[#E5E5E5]'
+                : 'bg-[var(--bg-tertiary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
             全部
@@ -272,7 +272,7 @@ export default function ModelsPage() {
               className={`px-3 py-1 rounded-full text-xs font-medium transition-all ${
                 selectedTag === tag
                   ? 'bg-[#576B95] text-white'
-                  : 'bg-[#F0F0F0] text-[#666666] hover:bg-[#E5E5E5]'
+                  : 'bg-[var(--bg-tertiary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               {tag}
@@ -287,7 +287,7 @@ export default function ModelsPage() {
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="搜索模型名称..."
-            className="w-full max-w-md px-4 py-3 rounded-xl bg-white border border-[#E5E5E5] text-[#353535] placeholder-[#CCCCCC] focus:outline-none focus:border-[#07C160] focus:ring-2 focus:ring-[#07C160]/20 transition-all"
+            className="w-full max-w-md px-4 py-3 rounded-xl bg-[var(--surface-card)] border border-[var(--border-strong)] text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[#07C160] focus:ring-2 focus:ring-[#07C160]/20 transition-all"
           />
         </div>
 
@@ -311,16 +311,16 @@ export default function ModelsPage() {
             if (filteredModels.length === 0) return null;
 
             return (
-              <div key={group.id} className="bg-white rounded-2xl border border-[#E5E5E5] overflow-hidden">
+              <div key={group.id} className="bg-[var(--surface-card)] rounded-2xl border border-[var(--border-strong)] overflow-hidden">
                 {/* Group Header */}
-                <div className="px-6 py-4 bg-[#F7F7F7] border-b border-[#E5E5E5]">
+                <div className="px-6 py-4 bg-[var(--bg-secondary)] border-b border-[var(--border-strong)]">
                   <div className="flex items-center gap-3">
-                    <span className="text-2xl">{group.emoji}</span>
+                    <span className="text-2xl text-[var(--text-primary)]">{group.emoji}</span>
                     <div className="flex-1">
-                      <h2 className="text-lg font-bold text-[#353535]">{group.name}</h2>
-                      <p className="text-sm text-[#999999]">{group.description}</p>
+                      <h2 className="text-lg font-bold text-[var(--text-primary)]">{group.name}</h2>
+                      <p className="text-sm text-[var(--text-secondary)]">{group.description}</p>
                     </div>
-                    <span className="px-3 py-1 text-xs rounded-full bg-[#E5E5E5] text-[#666666]">
+                    <span className="px-3 py-1 text-xs rounded-full bg-[var(--bg-tertiary)] text-[var(--text-secondary)]">
                       {filteredModels.length} 个模型
                     </span>
                   </div>
@@ -330,26 +330,26 @@ export default function ModelsPage() {
                 <div className="overflow-x-auto">
                   <table className="w-full">
                     <thead>
-                      <tr className="border-b border-[#E5E5E5]">
-                        <th className="text-left px-6 py-3 text-sm font-medium text-[#666666]">模型名称</th>
-                        <th className="text-right px-6 py-3 text-sm font-medium text-[#666666]">📥 输入 ($/M tokens)</th>
-                        <th className="text-right px-6 py-3 text-sm font-medium text-[#666666]">📤 输出 ($/M tokens)</th>
-                        <th className="text-left px-6 py-3 text-sm font-medium text-[#666666]">标签</th>
+                      <tr className="border-b border-[var(--border-strong)]">
+                        <th className="text-left px-6 py-3 text-sm font-medium text-[var(--text-secondary)]">模型名称</th>
+                        <th className="text-right px-6 py-3 text-sm font-medium text-[var(--text-secondary)]">📥 输入 ($/M tokens)</th>
+                        <th className="text-right px-6 py-3 text-sm font-medium text-[var(--text-secondary)]">📤 输出 ($/M tokens)</th>
+                        <th className="text-left px-6 py-3 text-sm font-medium text-[var(--text-secondary)]">标签</th>
                       </tr>
                     </thead>
                     <tbody>
                       {filteredModels.map((model, i) => (
-                        <tr key={i} className="border-b border-[#F0F0F0] hover:bg-[#FAFAFA] transition-colors">
+                        <tr key={i} className="border-b border-[var(--border-subtle)] hover:bg-[var(--surface-card-hover)] transition-colors">
                           <td className="px-6 py-3">
-                            <span className="text-sm font-mono text-[#353535]">{model.name}</span>
+                            <span className="text-sm font-mono text-[var(--text-primary)]">{model.name}</span>
                           </td>
                           <td className="px-6 py-3 text-right">
-                            <span className={`text-sm font-medium ${model.inputPrice === 0 ? 'text-[#07C160]' : 'text-[#353535]'}`}>
+                            <span className={`text-sm font-medium ${model.inputPrice === 0 ? 'text-[#07C160]' : 'text-[var(--text-primary)]'}`}>
                               {formatPrice(model.inputPrice)}
                             </span>
                           </td>
                           <td className="px-6 py-3 text-right">
-                            <span className={`text-sm font-medium ${model.outputPrice === 0 ? 'text-[#07C160]' : 'text-[#353535]'}`}>
+                            <span className={`text-sm font-medium ${model.outputPrice === 0 ? 'text-[#07C160]' : 'text-[var(--text-primary)]'}`}>
                               {formatPrice(model.outputPrice)}
                             </span>
                           </td>
@@ -358,7 +358,7 @@ export default function ModelsPage() {
                               {model.tags?.map(tag => (
                                 <span
                                   key={tag}
-                                  className="px-2 py-0.5 text-[10px] rounded-full bg-[#F0F0F0] text-[#999999]"
+                                  className="px-2 py-0.5 text-[10px] rounded-full bg-[var(--bg-tertiary)] text-[var(--text-secondary)]"
                                 >
                                   {tag}
                                 </span>
@@ -376,9 +376,9 @@ export default function ModelsPage() {
         </div>
 
         {/* Summary */}
-        <div className="mt-8 p-6 bg-white rounded-2xl border border-[#E5E5E5]">
-          <h3 className="text-sm font-medium text-[#353535] mb-4">分组说明</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-[#999999]">
+        <div className="mt-8 p-6 bg-[var(--surface-card)] rounded-2xl border border-[var(--border-strong)]">
+          <h3 className="text-sm font-medium text-[var(--text-primary)] mb-4">分组说明</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-[var(--text-secondary)]">
             <div>
               <p><strong>$/M tokens</strong> = 每百万token的价格</p>
               <p><strong>免费</strong> = 不收取任何费用</p>
