@@ -221,7 +221,7 @@ export default function ModelsPage() {
       <div className="max-w-6xl mx-auto">
         {/* Header */}
         <div className="mb-8">
-          <h1 className="text-3xl font-bold text-[#353535] mb-2">API 模型价格表</h1>
+          <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-2">API 模型价格表</h1>
           <p className="text-[#999999]">共 {totalModels} 个模型，{freeModels} 个免费，{modelGroups.length} 个渠道分组</p>
         </div>
 
