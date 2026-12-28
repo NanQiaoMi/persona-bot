@@ -1,0 +1,25 @@
+{
+  "name": "personabot-demo-video",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "music": "node --experimental-strip-types --no-warnings scripts/gen-music.ts",
+    "sfx": "node --experimental-strip-types --no-warnings scripts/gen-sfx.ts",
+    "studio": "remotion studio remotion/index.ts",
+    "render": "npm run music && npm run sfx && node --experimental-strip-types --no-warnings scripts/render-all.ts"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.400",
+    "@remotion/cli": "4.0.400",
+    "@remotion/renderer": "4.0.400",
+    "@remotion/transitions": "4.0.400",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "remotion": "4.0.400"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/react": "^19",
+    "typescript": "^5"
+  }
+}
