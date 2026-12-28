@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { fs, path } from '@/lib/node-io';
+import { fs, path, renameFile } from '@/lib/node-io';
 import { storageRepo } from '@/lib/storage/repository';
 import type { PersonaCorpus } from './types';
 
@@ -14,7 +14,7 @@ export async function saveCorpus(slug: string, corpus: PersonaCorpus): Promise<v
   const tmp = `${file}.${process.pid}.${Date.now()}.${crypto.randomUUID()}.tmp`;
   try {
     await fs.writeFile(tmp, JSON.stringify(corpus), 'utf-8');
-    await fs.rename(tmp, file);
+    await renameFile(tmp, file);
   } catch (err) {
     await fs.rm(tmp, { force: true }).catch(() => {});
     throw err;

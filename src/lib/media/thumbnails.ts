@@ -1,4 +1,4 @@
-import { fs, path } from '@/lib/node-io';
+import { fs, path, renameFile } from '@/lib/node-io';
 import { THUMB_WIDTH } from './thumb-url';
 
 export const SAFE_MEDIA_FILENAME_RE = /^[a-zA-Z0-9_-]+\.(png|jpg|jpeg|webp)$/i;
@@ -21,7 +21,11 @@ let sharpLoader: Promise<SharpFn | null> | null = null;
 export function loadSharp() {
   if (!sharpLoader) {
     sharpLoader = import('sharp')
-      .then((m) => m.default)
+      .then((m) => {
+        // 它会缓存打开过的图片；Windows 上被占着的文件删不掉也换不了，清理和压缩图片都会失败
+        if (process.platform === 'win32') m.default.cache(false);
+        return m.default;
+      })
       .catch(() => null);
   }
   return sharpLoader;
@@ -62,7 +66,7 @@ export async function ensureThumbnail(
         .resize({ width: THUMB_WIDTH, withoutEnlargement: true })
         .webp({ quality: 78 })
         .toFile(tmp);
-      await fs.rename(tmp, target);
+      await renameFile(tmp, target);
       return target;
     } catch {
       await fs.rm(tmp, { force: true }).catch(() => {});

@@ -9,4 +9,21 @@ import { createReadStream } from 'fs';
 import fs from 'fs/promises';
 import path from 'path';
 
-export { createReadStream, fs, path };
+/** Windows 上目标正被读取、或被杀毒软件扫描时，改名会短暂报这几种错；其他系统报这些错是真没权限 */
+const WINDOWS_BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
+const RENAME_ATTEMPTS = 12;
+
+/** 改名（含覆盖替换）。数据文件一律用它而不是 fs.rename：Windows 上碰到占用会稍等再试，约 1 秒后仍不行才报错 */
+async function renameFile(from: string, to: string): Promise<void> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await fs.rename(from, to);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code ?? '';
+      if (process.platform !== 'win32' || !WINDOWS_BUSY.has(code) || attempt >= RENAME_ATTEMPTS) throw err;
+      await new Promise((resolve) => setTimeout(resolve, Math.min(10 * attempt, 100) + Math.random() * 20));
+    }
+  }
+}
+
+export { createReadStream, fs, path, renameFile };

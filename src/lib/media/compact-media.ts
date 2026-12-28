@@ -6,7 +6,7 @@
  * 你发的照片不动：那是唯一的一份，而且发送时已经缩小过。
  */
 import crypto from 'crypto';
-import { fs, path } from '@/lib/node-io';
+import { fs, path, renameFile } from '@/lib/node-io';
 import { storageRepo } from '@/lib/storage/repository';
 import { imageExtOf, pngToWebp } from './image-format';
 import { linkIntoTrash, listMedia } from './media-cleanup';
@@ -98,7 +98,7 @@ async function compactOne(name: string): Promise<number> {
       await fs.utimes(tmp, atime, mtime);
       // 原图先进回收目录，再整份替换：任何一步中断，原来的位置都是一张完整的图
       await linkIntoTrash(name);
-      await fs.rename(tmp, target);
+      await renameFile(tmp, target);
       return data.length - webp.length;
     } catch (err) {
       await fs.rm(tmp, { force: true }).catch(() => {});

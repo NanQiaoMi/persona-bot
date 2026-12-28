@@ -16,15 +16,16 @@ const ALLOWED = new Set(['.next', 'node_modules', 'package.json', 'server.js', .
 export function findUnexpected(standaloneDir, relativeAppDir = '') {
   const appParts = relativeAppDir.split(/[\\/]/).filter(Boolean);
   const unexpected = [];
+  const report = (full) => unexpected.push(path.relative(standaloneDir, full).split(path.sep).join('/'));
   // 项目位于更大的工作区时，产物会按相对路径多套几层目录，逐层往里核对
   const visit = (dir, depth) => {
     for (const name of fs.readdirSync(dir)) {
       const full = path.join(dir, name);
       if (depth < appParts.length) {
         if (name === appParts[depth]) visit(full, depth + 1);
-        else if (name !== 'node_modules') unexpected.push(path.relative(standaloneDir, full));
+        else if (name !== 'node_modules') report(full);
       } else if (!ALLOWED.has(name)) {
-        unexpected.push(path.relative(standaloneDir, full));
+        report(full);
       }
     }
   };

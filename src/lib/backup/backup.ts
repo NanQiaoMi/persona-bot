@@ -6,7 +6,7 @@
  * 换下来的旧数据移进回退区，7 天内可以撤回。备份里没有的角色和群保持原样，不会被删。
  */
 import crypto from 'crypto';
-import { createReadStream, fs, path } from '@/lib/node-io';
+import { createReadStream, fs, path, renameFile } from '@/lib/node-io';
 import { pipeline, Readable } from 'stream';
 import { createGunzip, createGzip } from 'zlib';
 import { BackupFormatError, readTar, TAR_END, tarEntry } from '@/lib/backup/tar';
@@ -433,7 +433,7 @@ export interface RollbackInfo {
 async function move(from: string, to: string): Promise<void> {
   await fs.mkdir(path.dirname(to), { recursive: true });
   try {
-    await fs.rename(from, to);
+    await renameFile(from, to);
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code !== 'EXDEV') throw err;
     try {

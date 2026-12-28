@@ -47,7 +47,10 @@ describe('自动备份', () => {
     for (const n of [1, 2, 3, 4]) await run(T0 + n * WEEK);
     expect(await ids()).toEqual([4, 3, 2].map((n) => T0 + n * WEEK));
     expect(await names()).toContain('personabot-backup-20260101.tar.gz');
-    expect((await fs.stat(path.join(autoBackupDir(), `personabot-auto-${T0 + 4 * WEEK}.tar.gz`))).mode & 0o777).toBe(0o600);
+    // Windows 没有这套文件权限
+    if (process.platform !== 'win32') {
+      expect((await fs.stat(path.join(autoBackupDir(), `personabot-auto-${T0 + 4 * WEEK}.tar.gz`))).mode & 0o777).toBe(0o600);
+    }
     expect(await fs.readdir(backupWorkDir())).toEqual([]);
   });
 

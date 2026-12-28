@@ -9,6 +9,9 @@ export default defineConfig({
   test: {
     environment: 'node',
     globals: true,
+    // Windows 读写大量小文件慢得多，备份这类测试默认的 5 秒不够
+    testTimeout: process.platform === 'win32' ? 30_000 : 5_000,
+    hookTimeout: process.platform === 'win32' ? 30_000 : 10_000,
     include: ['tests/**/*.test.ts'],
     env: {
       PERSONABOT_DATA_ROOT: testDataRoot,

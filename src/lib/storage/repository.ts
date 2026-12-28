@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { fs, path } from '@/lib/node-io';
+import { fs, path, renameFile } from '@/lib/node-io';
 import { dropForgottenLines } from '@/lib/persona/memory-items';
 import { memoryKey } from '@/lib/persona/memory-lifecycle';
 import { decryptSecret, encryptSecret } from '@/lib/auth/crypto';
@@ -277,7 +277,7 @@ async function writeFileAtomic(
   const tmp = `${targetPath}.${process.pid}.${Date.now().toString(36)}.${crypto.randomUUID()}.tmp`;
   try {
     await fs.writeFile(tmp, data, encoding);
-    await fs.rename(tmp, targetPath);
+    await renameFile(tmp, targetPath);
   } catch (err) {
     await fs.rm(tmp, { force: true }).catch(() => {});
     throw err;
@@ -350,7 +350,7 @@ async function quarantineCorruptFile(targetPath: string): Promise<string | null>
   const stamp = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
   const quarantinePath = `${targetPath}.corrupt-${stamp}`;
   try {
-    await fs.rename(targetPath, quarantinePath);
+    await renameFile(targetPath, quarantinePath);
     return quarantinePath;
   } catch {
     try {
@@ -806,7 +806,7 @@ export class UnifiedStorageRepository {
         writtenTmps.push(entry.tmp);
       }
       for (const entry of files) {
-        await fs.rename(entry.tmp, entry.target);
+        await renameFile(entry.tmp, entry.target);
         const idx = writtenTmps.indexOf(entry.tmp);
         if (idx >= 0) writtenTmps.splice(idx, 1);
       }
@@ -1857,7 +1857,7 @@ export class UnifiedStorageRepository {
           await writeFileAtomic(file, JSON.stringify(g, null, 2));
         }
       }
-      await fs.rename(legacyPath, path.join(this.getGroupsDir(), 'groups.legacy-backup.json')).catch(() => {});
+      await renameFile(legacyPath, path.join(this.getGroupsDir(), 'groups.legacy-backup.json')).catch(() => {});
     }
     this.groupIndexMigrated = true;
   }
