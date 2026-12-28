@@ -28,6 +28,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // 演示视频工程（独立依赖与配置，见 demo-video/README.md）
+    "demo-video/**",
   ]),
 ]);
 

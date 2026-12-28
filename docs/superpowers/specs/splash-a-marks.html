@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>方向 A · 标识形态</title>
+<style>
+body{margin:0;padding:24px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;background:#f5f5f7;color:#1d1d1f}
+h1{font-size:18px;font-weight:600;margin:0 0 4px}
+p.sub{margin:0 0 16px;color:#6e6e73;font-size:13px}
+button{font:inherit;font-size:13px;padding:6px 12px;border-radius:8px;border:1px solid rgba(0,0,0,.15);background:#fff;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;max-width:1020px}
+.card{border:1px solid rgba(0,0,0,.08);border-radius:14px;overflow:hidden;background:#fff}
+.stage{position:relative;height:340px;overflow:hidden;background:#fff}
+.dark .stage{background:#09090c}
+.layer{position:absolute;inset:0}
+.abs{position:absolute;left:50%;top:42%;will-change:transform,opacity}
+.wm{position:absolute;left:0;right:0;top:78%;text-align:center;font-size:19px;font-weight:600;letter-spacing:-.01em;color:#1d1d1f}
+.dark .wm{color:#f5f5f7}
+.wm span{display:inline-block;opacity:0}
+.meta{padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid rgba(0,0,0,.06)}
+.meta b{font-size:14px}
+.meta small{display:block;font-size:12px;color:#6e6e73}
+.icons{display:flex;gap:18px;align-items:center;max-width:1020px;margin:18px 0 0;padding:14px;background:#fff;border-radius:14px;border:1px solid rgba(0,0,0,.08);font-size:12px;color:#6e6e73}
+</style>
+</head>
+<body>
+<h1>方向 A「蒸馏」· 标识形态</h1>
+<p class="sub">四个角色带着各自的形状和颜色飞进来，各自变成标志的一块，咔哒一声拼成一个能当 App 图标用的标志，然后活过来眨眼。点 ▶ 重播。</p>
+<div style="display:flex;gap:8px;max-width:1020px;justify-content:flex-end;margin:0 0 10px">
+<button id="all">全部重播</button>
+<button id="mode">暗色舞台</button>
+</div>
+<div class="grid" id="root">
+<div class="card"><div class="stage" id="s1"></div><div class="meta"><div><b>M1 · P 字气泡</b><small>一个会说话的 P：气泡的尾巴就是 P 的竖</small></div><button data-r="1">▶</button></div></div>
+<div class="card"><div class="stage" id="s2"></div><div class="meta"><div><b>M2 · 人格面具</b><small>Persona 原意就是面具，四块拼成一张会眨眼的面具</small></div><button data-r="2">▶</button></div></div>
+<div class="card"><div class="stage" id="s3"></div><div class="meta"><div><b>M3 · 气泡风车</b><small>四个角色化成四个对话气泡，围着主 bot 转</small></div><button data-r="3">▶</button></div></div>
+</div>
+<div class="icons" id="icons"><span>缩到图标尺寸（48 / 24 / 16px）：</span></div>
+<script>
+const P={cloud:"M22 14C26.5 14 30.3 16.4 32.5 19.9C34.5 18.7 36.8 18 39.3 18C46.6 18 52.5 23.7 52.8 30.9C56.4 32.9 58.8 36.7 58.8 41.1C58.8 47.6 53.5 52.8 47 52.8H19C11.8 52.8 6 47 6 39.8C6 34.4 9.3 29.8 14 27.8C13.7 26.6 13.5 25.3 13.5 24C13.5 18.5 17.3 14 22 14Z",clover:"M23 9C28.5 9 32.5 12.6 34 17.2C38.6 14.3 45 14.8 49.1 19C53.2 23.1 53.7 29.5 50.8 34.1C55.4 35.6 58.5 40 58.5 45.2C58.5 51.7 53.2 57 46.7 57C41.5 57 37.1 53.9 35.6 49.3C31 52.2 24.6 51.7 20.5 47.5C16.4 43.4 15.9 37 18.8 32.4C14.2 30.9 11 26.5 11 21.3C11 14.5 16.4 9 23 9Z",scallop:"M32 7C36.1 7 39.6 9.8 40.7 13.6C44.5 12.2 48.9 13.7 51 17.2C53.1 20.7 52.4 25.2 49.4 27.9C53.2 29.8 55.2 34.1 54.1 38.2C53 42.3 49 45 44.8 44.6C45.3 48.7 42.9 52.7 38.9 54.1C34.9 55.4 30.5 53.8 28.4 50.3C25.3 53.2 20.7 53.5 17.3 51C13.9 48.5 12.8 43.9 14.5 40.1C10.5 39.5 7.5 36.1 7.5 32C7.5 27.9 10.5 24.5 14.5 23.9C12.8 20.1 13.9 15.5 17.3 13C20.7 10.5 25.3 10.8 28.4 13.7C29.5 9.8 33 7 32 7Z",hexagon:"M28.2 8.2C30.6 6.8 33.4 6.8 35.8 8.2L51.2 17.1C53.6 18.5 55 21 55 23.7V41.3C55 44 53.6 46.5 51.2 47.9L35.8 56.8C33.4 58.2 30.6 58.2 28.2 56.8L12.8 47.9C10.4 46.5 9 44 9 41.3V23.7C9 21 10.4 18.5 12.8 17.1L28.2 8.2Z"};
+const CH=[["cloud","#12B59C"],["clover","#8B5CF6"],["hexagon","#F97316"],["scallop","#F43F9E"]];
+const SPR="cubic-bezier(0.22,1,0.36,1)",STD="cubic-bezier(0.2,0,0,1)",IN="cubic-bezier(0.55,0,0.8,0.3)",SNAP="cubic-bezier(0.34,1.56,0.64,1)";
+let dark=false;const ink=()=>dark?"#f5f5f7":"#1d1d1f",bg=()=>dark?"#09090c":"#ffffff";
+const ch=(path,fill,size)=>`<svg viewBox="0 0 64 64" width="${size}" height="${size}" style="overflow:visible;display:block"><path d="${path}" fill="${fill}"/><g fill="#fff"><rect x="23.5" y="24" width="5.2" height="11.5" rx="2.6"/><rect x="35.3" y="24" width="5.2" height="11.5" rx="2.6"/></g></svg>`;
+function put(parent,html,w,h=w){const d=document.createElement("div");d.className="abs";d.style.cssText+=`width:${w}px;height:${h}px;margin:${-h/2}px 0 0 ${-w/2}px`;d.innerHTML=html;parent.appendChild(d);return d}
+function wordmark(stage,delay){const w=document.createElement("div");w.className="wm";w.innerHTML="PersonaBot".split("").map(c=>`<span>${c}</span>`).join("");stage.appendChild(w);[...w.children].forEach((s,i)=>s.animate([{opacity:0,transform:"translateY(10px)",color:CH[i%4][1]},{opacity:1,transform:"translateY(-2px)",color:CH[i%4][1],offset:.55},{opacity:1,transform:"translateY(0)"}],{duration:620,delay:delay+i*32,easing:SPR,fill:"forwards"}))}
+
+const Q=[[-1,-1],[1,-1],[-1,1],[1,1]];
+const MARKS={
+ 1:{size:132,view:"0 0 120 120",
+   body:`<circle cx="64" cy="50" r="36"/><path d="M36 66 C34 82 31 94 25 106 C23.6 109 26.6 111.4 29.4 109.4 C40 101 50 92 60 84 Z"/>`,
+   split:[64,50],eyes:[[52,47],[76,47]],eye:{w:7,h:15},face:"white"},
+ 2:{size:140,view:"0 0 120 120",
+   body:`<path fill-rule="evenodd" d="M12 36 C12 25 21 20 32 22 C44 24 52 29 60 29 C68 29 76 24 88 22 C99 20 108 25 108 36 C108 61 97 84 79 90 C71 92 67 84 60 84 C53 84 49 92 41 90 C23 84 12 61 12 36 Z M28 50 C34 40 46 40 52 50 C46 57 34 57 28 50 Z M68 50 C74 40 86 40 92 50 C86 57 74 57 68 50 Z"/>`,
+   split:[60,56],eyes:[[40,49],[80,49]],eye:{w:7,h:11},face:"ink"},
+ 3:{size:140,view:"0 0 120 120",pinwheel:true,
+   bubble:`<path d="M60 58 C56 50 48 44 40 44 C29 44 20 35 20 24 C20 13 29 4 40 4 C51 4 60 13 60 24 C60 36 58 46 60 58 Z"/>`,
+   eyes:[[54,60],[66,60]],eye:{w:5,h:10},face:"bg"}
+};
+const GAP=2.2;
+
+function markPieces(grp,id){const M=MARKS[id];const pieces=[];
+ if(M.pinwheel){CH.forEach(([,c],i)=>{const rot=[0,90,270,180][i];const d=put(grp,`<svg viewBox="${M.view}" width="${M.size}" height="${M.size}" style="overflow:visible;display:block"><g transform="rotate(${rot} 60 60)" fill="${c}">${M.bubble}</g></svg>`,M.size);pieces.push(d)});
+  const hub=put(grp,`<svg viewBox="${M.view}" width="${M.size}" height="${M.size}" style="display:block"><circle cx="60" cy="60" r="15" fill="${ink()}"/></svg>`,M.size);pieces.hub=hub;return pieces}
+ const [sx,sy]=M.split;
+ CH.forEach(([,c],i)=>{const [qx,qy]=Q[i];const x=qx<0?-10:sx+GAP/2,y=qy<0?-10:sy+GAP/2,w=qx<0?sx-GAP/2+10:130-sx,h=qy<0?sy-GAP/2+10:130-sy;
+  const d=put(grp,`<svg viewBox="${M.view}" width="${M.size}" height="${M.size}" style="overflow:visible;display:block"><defs><clipPath id="q${id}${i}"><rect x="${x}" y="${y}" width="${w}" height="${h}"/></clipPath></defs><g clip-path="url(#q${id}${i})" fill="${c}">${M.body}</g></svg>`,M.size);pieces.push(d)});
+ return pieces}
+
+function addEyes(grp,id,t){const M=MARKS[id];const k=M.size/120;const col=M.face==="ink"?ink():M.face==="bg"?bg():"#fff";const wrap=put(grp,"",M.size);
+ const es=M.eyes.map(([x,y])=>{const e=document.createElement("div");e.style.cssText=`position:absolute;left:${x*k-M.eye.w/2}px;top:${y*k-M.eye.h/2}px;width:${M.eye.w}px;height:${M.eye.h}px;border-radius:${M.eye.w}px;background:${col}`;wrap.appendChild(e);return e});
+ es.forEach(e=>{e.animate([{transform:"scaleY(0)"},{transform:"scaleY(.12)",offset:.3},{transform:"scaleY(1.2)",offset:.75},{transform:"scaleY(1)"}],{duration:360,delay:t,easing:SPR,fill:"both"});
+  e.animate([{transform:"scaleY(1)"},{transform:"scaleY(.08)"},{transform:"scaleY(1)"}],{duration:170,delay:t+640,composite:"add"});
+  e.animate([{transform:"translateX(0)"},{transform:"translateX(-3px)",offset:.25},{transform:"translateX(-3px)",offset:.55},{transform:"translateX(2px)",offset:.78},{transform:"translateX(0)"}],{duration:900,delay:t+900,composite:"add"})});
+ return wrap}
+
+function run(id){const s=document.getElementById("s"+id);s.innerHTML="";const grp=document.createElement("div");grp.className="layer";grp.style.transformOrigin="50% 42%";s.appendChild(grp);
+ const R=84,S=36,T=560,FLY=520;const M=MARKS[id];
+ const pieces=markPieces(grp,id);
+ CH.forEach(([sh,c],i)=>{const [qx,qy]=Q[i];const a0=Math.atan2(qy,qx);const sx=Math.cos(a0)*R,sy=Math.sin(a0)*R;const tx=qx*M.size*0.17,ty=qy*M.size*0.17;
+  const d=put(grp,ch(P[sh],c,S),S);
+  d.animate([{transform:`translate(${sx}px,${sy+12}px) scale(0) rotate(-25deg)`},{transform:`translate(${sx}px,${sy}px) scale(1.15) rotate(6deg)`,offset:.6},{transform:`translate(${sx}px,${sy}px) scale(1)`}],{duration:440,delay:i*80,easing:SPR,fill:"both"});
+  d.animate([{transform:"translateY(0)"},{transform:"translateY(-4px)"},{transform:"translateY(0)"}],{duration:520,delay:440+i*60,easing:"ease-in-out",composite:"add"});
+  d.animate([{transform:`translate(${sx}px,${sy}px) scale(1) rotate(0)`},{transform:`translate(${(sx+tx)/2-qy*14}px,${(sy+ty)/2+qx*14}px) scale(1.1) rotate(${qx*qy*40}deg)`,offset:.5},{transform:`translate(${tx}px,${ty}px) scale(1.5) rotate(${qx*qy*90}deg)`}],{duration:FLY,delay:T+i*40,easing:IN,fill:"forwards"});
+  d.animate([{opacity:1},{opacity:0}],{duration:120,delay:T+FLY-60+i*40,fill:"forwards"});
+  const p=pieces[i];p.animate([{opacity:0,transform:`translate(${qx*16}px,${qy*16}px) scale(.7) rotate(${qx*qy*30}deg)`},{opacity:1,transform:`translate(${qx*5}px,${qy*5}px) scale(1.02) rotate(${-qx*qy*6}deg)`,offset:.45},{opacity:1,transform:"translate(0,0) scale(1) rotate(0)"}],{duration:520,delay:T+FLY-90+i*40,easing:SNAP,fill:"both"})});
+ const LOCK=T+FLY+300;
+ if(pieces.hub){pieces.hub.animate([{transform:"scale(0)"},{transform:"scale(1.25)",offset:.6},{transform:"scale(1)"}],{duration:420,delay:LOCK-160,easing:SPR,fill:"both"});
+  grp.animate([{transform:"rotate(0)"},{transform:"rotate(-100deg)",offset:.7},{transform:"rotate(-90deg)"}],{duration:700,delay:LOCK-420,easing:STD});}
+ grp.animate([{transform:"scale(1)"},{transform:"scale(1.08,.93)",offset:.2},{transform:"scale(.97,1.03)",offset:.5},{transform:"scale(1)"}],{duration:520,delay:LOCK,easing:"ease-out",composite:"add"});
+ const ring=put(grp,`<div style="width:100%;height:100%;border-radius:50%;border:2px solid ${ink()}"></div>`,M.size*0.9);ring.animate([{opacity:.35,transform:"scale(.6)"},{opacity:0,transform:"scale(1.5)"}],{duration:620,delay:LOCK,easing:STD,fill:"forwards"});ring.style.opacity=0;
+ addEyes(grp,id,LOCK+120);
+ grp.animate([{transform:"translateY(0)"},{transform:"translateY(-3px)"},{transform:"translateY(0)"}],{duration:2600,delay:LOCK+700,iterations:Infinity,easing:"ease-in-out",composite:"add"});
+ wordmark(s,LOCK+240)}
+
+function icon(id,px){const M=MARKS[id];const k=px/120;let inner="";
+ if(M.pinwheel){inner=CH.map(([,c],i)=>`<g transform="rotate(${[0,90,270,180][i]} 60 60)" fill="${c}">${M.bubble}</g>`).join("")+`<circle cx="60" cy="60" r="15" fill="#1d1d1f"/>`}
+ else{const [sx,sy]=M.split;inner=CH.map(([,c],i)=>{const [qx,qy]=Q[i];const x=qx<0?-10:sx+GAP/2,y=qy<0?-10:sy+GAP/2,w=qx<0?sx-GAP/2+10:130-sx,h=qy<0?sy-GAP/2+10:130-sy;return `<clipPath id="ic${id}${px}${i}"><rect x="${x}" y="${y}" width="${w}" height="${h}"/></clipPath><g clip-path="url(#ic${id}${px}${i})" fill="${c}">${M.body}</g>`}).join("")}
+ const ec=M.face==="ink"?"#1d1d1f":"#fff";inner+=M.eyes.map(([x,y])=>`<rect x="${x-M.eye.w/2/(M.size/120)}" y="${y-M.eye.h/2/(M.size/120)}" width="${M.eye.w/(M.size/120)}" height="${M.eye.h/(M.size/120)}" rx="${M.eye.w/2/(M.size/120)}" fill="${ec}"/>`).join("");
+ return `<svg viewBox="0 0 120 120" width="${px}" height="${px}">${inner}</svg>`}
+icons.insertAdjacentHTML("beforeend",[1,2,3].map(id=>`<span style="display:flex;gap:10px;align-items:center;margin-left:8px">M${id} ${icon(id,48)}${icon(id,24)}${icon(id,16)}</span>`).join(""));
+
+document.querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>run(+b.dataset.r));
+all.onclick=()=>{run(1);run(2);run(3)};
+mode.onclick=()=>{dark=!dark;root.classList.toggle("dark",dark);mode.textContent=dark?"亮色舞台":"暗色舞台";run(1);run(2);run(3)};
+setTimeout(()=>{run(1);run(2);run(3)},300);
+</script>
+</body>
+</html>

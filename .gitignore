@@ -58,3 +58,9 @@ backups/
 
 # MongoDB数据
 mongo_data/
+
+# 演示视频工程的依赖、生成的配乐与产出（都可由脚本重新生成）
+/demo-video/node_modules/
+/demo-video/public/music.wav
+/demo-video/public/bgm.mp3
+/demo-video/out/
