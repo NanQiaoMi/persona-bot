@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>M3 气泡风车 · 优化</title>
+<style>
+body{margin:0;padding:24px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;background:#f5f5f7;color:#1d1d1f}
+h1{font-size:18px;font-weight:600;margin:0 0 4px}
+p.sub{margin:0 0 16px;color:#6e6e73;font-size:13px}
+button{font:inherit;font-size:13px;padding:6px 12px;border-radius:8px;border:1px solid rgba(0,0,0,.15);background:#fff;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;max-width:1020px}
+.card{border:1px solid rgba(0,0,0,.08);border-radius:14px;overflow:hidden;background:#fff}
+.stage{position:relative;height:360px;overflow:hidden;background:#fff}
+.dark .stage{background:#09090c}
+.layer{position:absolute;inset:0}
+.abs{position:absolute;left:50%;top:42%;will-change:transform,opacity}
+.wm{position:absolute;left:0;right:0;top:79%;text-align:center;font-size:19px;font-weight:600;letter-spacing:-.01em;color:#1d1d1f}
+.dark .wm{color:#f5f5f7}
+.wm span{display:inline-block;opacity:0}
+.meta{padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid rgba(0,0,0,.06)}
+.meta b{font-size:14px}
+.meta small{display:block;font-size:12px;color:#6e6e73}
+.icons{display:flex;gap:22px;align-items:center;flex-wrap:wrap;max-width:1020px;margin:18px 0 0;padding:14px;background:#fff;border-radius:14px;border:1px solid rgba(0,0,0,.08);font-size:12px;color:#6e6e73}
+.icons .tile{display:flex;align-items:center;justify-content:center;width:64px;height:64px;border-radius:16px}
+</style>
+</head>
+<body>
+<h1>M3 · 气泡风车（优化）</h1>
+<p class="sub">左边是上一版。中间和右边是优化版：气泡更像对话气泡、尾巴顺时针卷向中心，拼合时带着转动的惯性，咔哒锁定后四个气泡里依次冒出「…」，像大家在同时说话，然后中间的主 bot 睁眼。</p>
+<div style="display:flex;gap:8px;max-width:1020px;justify-content:flex-end;margin:0 0 10px">
+<button id="all">全部重播</button>
+<button id="mode">暗色舞台</button>
+</div>
+<div class="grid" id="root">
+<div class="card"><div class="stage" id="s0"></div><div class="meta"><div><b>上一版</b><small>花瓣感偏重</small></div><button data-r="0">▶</button></div></div>
+<div class="card"><div class="stage" id="s1"></div><div class="meta"><div><b>优化版 · 主推</b><small>对话气泡 + 旋转惯性 + 大家都在说话</small></div><button data-r="1">▶</button></div></div>
+<div class="card"><div class="stage" id="s2"></div><div class="meta"><div><b>优化版 · 留白</b><small>气泡之间留一道细缝，标志感更强</small></div><button data-r="2">▶</button></div></div>
+</div>
+<div class="icons" id="icons"><span>App 图标效果：</span></div>
+<script>
+const P={cloud:"M22 14C26.5 14 30.3 16.4 32.5 19.9C34.5 18.7 36.8 18 39.3 18C46.6 18 52.5 23.7 52.8 30.9C56.4 32.9 58.8 36.7 58.8 41.1C58.8 47.6 53.5 52.8 47 52.8H19C11.8 52.8 6 47 6 39.8C6 34.4 9.3 29.8 14 27.8C13.7 26.6 13.5 25.3 13.5 24C13.5 18.5 17.3 14 22 14Z",clover:"M23 9C28.5 9 32.5 12.6 34 17.2C38.6 14.3 45 14.8 49.1 19C53.2 23.1 53.7 29.5 50.8 34.1C55.4 35.6 58.5 40 58.5 45.2C58.5 51.7 53.2 57 46.7 57C41.5 57 37.1 53.9 35.6 49.3C31 52.2 24.6 51.7 20.5 47.5C16.4 43.4 15.9 37 18.8 32.4C14.2 30.9 11 26.5 11 21.3C11 14.5 16.4 9 23 9Z",scallop:"M32 7C36.1 7 39.6 9.8 40.7 13.6C44.5 12.2 48.9 13.7 51 17.2C53.1 20.7 52.4 25.2 49.4 27.9C53.2 29.8 55.2 34.1 54.1 38.2C53 42.3 49 45 44.8 44.6C45.3 48.7 42.9 52.7 38.9 54.1C34.9 55.4 30.5 53.8 28.4 50.3C25.3 53.2 20.7 53.5 17.3 51C13.9 48.5 12.8 43.9 14.5 40.1C10.5 39.5 7.5 36.1 7.5 32C7.5 27.9 10.5 24.5 14.5 23.9C12.8 20.1 13.9 15.5 17.3 13C20.7 10.5 25.3 10.8 28.4 13.7C29.5 9.8 33 7 32 7Z",hexagon:"M28.2 8.2C30.6 6.8 33.4 6.8 35.8 8.2L51.2 17.1C53.6 18.5 55 21 55 23.7V41.3C55 44 53.6 46.5 51.2 47.9L35.8 56.8C33.4 58.2 30.6 58.2 28.2 56.8L12.8 47.9C10.4 46.5 9 44 9 41.3V23.7C9 21 10.4 18.5 12.8 17.1L28.2 8.2Z"};
+const CH=[["cloud","#12B59C"],["clover","#8B5CF6"],["scallop","#F43F9E"],["hexagon","#F97316"]];
+const ROT=[0,90,180,270];
+const SPR="cubic-bezier(0.22,1,0.36,1)",STD="cubic-bezier(0.2,0,0,1)",IN="cubic-bezier(0.55,0,0.8,0.3)",SNAP="cubic-bezier(0.34,1.56,0.64,1)";
+let dark=false;const ink=()=>dark?"#f5f5f7":"#1d1d1f",bg=()=>dark?"#09090c":"#ffffff";
+const ch=(path,fill,size)=>`<svg viewBox="0 0 64 64" width="${size}" height="${size}" style="overflow:visible;display:block"><path d="${path}" fill="${fill}"/><g fill="#fff"><rect x="23.5" y="24" width="5.2" height="11.5" rx="2.6"/><rect x="35.3" y="24" width="5.2" height="11.5" rx="2.6"/></g></svg>`;
+function put(parent,html,w,h=w){const d=document.createElement("div");d.className="abs";d.style.cssText+=`width:${w}px;height:${h}px;margin:${-h/2}px 0 0 ${-w/2}px`;d.innerHTML=html;parent.appendChild(d);return d}
+function wordmark(stage,delay){const w=document.createElement("div");w.className="wm";w.innerHTML="PersonaBot".split("").map(c=>`<span>${c}</span>`).join("");stage.appendChild(w);[...w.children].forEach((s,i)=>s.animate([{opacity:0,transform:"translateY(10px)",color:CH[i%4][1]},{opacity:1,transform:"translateY(-2px)",color:CH[i%4][1],offset:.55},{opacity:1,transform:"translateY(0)"}],{duration:620,delay:delay+i*32,easing:SPR,fill:"forwards"}))}
+
+const OLD=`<path d="M60 58 C56 50 48 44 40 44 C29 44 20 35 20 24 C20 13 29 4 40 4 C51 4 60 13 60 24 C60 36 58 46 60 58 Z"/>`;
+const HEAD={cx:38,cy:28,r:19};
+const NEW=`<circle cx="38" cy="28" r="19"/><path d="M55.6 21.8 C60.6 28 65 33.4 70.6 38 C71.8 39 71.2 40.6 69.6 40.4 C62.4 40.2 56 41.6 49.4 43.2 Z"/>`;
+const NEWGAP=NEW;
+
+function bubbleSVG(variant,c,size,dots){const body=variant===0?OLD:NEW;return `<svg viewBox="0 0 120 120" width="${size}" height="${size}" style="overflow:visible;display:block"><g fill="${c}">${body}</g>${dots?`<g class="dots" fill="#fff">${[-7,0,7].map(dx=>`<circle class="dot" cx="${HEAD.cx+dx}" cy="${HEAD.cy}" r="2.6" style="transform-box:fill-box;transform-origin:center;opacity:0"/>`).join("")}</g>`:""}</svg>`}
+
+function run(v){const s=document.getElementById("s"+v);s.innerHTML="";const SIZE=150;
+ const flyL=document.createElement("div");flyL.className="layer";s.appendChild(flyL);
+ const grp=document.createElement("div");grp.className="layer";grp.style.transformOrigin="50% 42%";s.appendChild(grp);
+ const T=560,FLY=560,R=88,S=36;const LOCK=T+FLY+120;
+ const spinFrom=v===0?-90:-300;
+ grp.animate([{transform:`rotate(${spinFrom}deg)`},{transform:"rotate(8deg)",offset:.78},{transform:"rotate(-2deg)",offset:.9},{transform:"rotate(0deg)"}],{duration:v===0?700:1050,delay:LOCK-(v===0?420:640),easing:"cubic-bezier(0.16,1,0.3,1)",fill:"backwards"});
+ const gapScale=v===2?0.93:1;
+ const pieces=CH.map(([sh,c],i)=>{const wrap=put(grp,"",SIZE);wrap.style.transform=`rotate(${ROT[i]}deg)`;
+  const inner=document.createElement("div");inner.style.cssText="position:absolute;inset:0;transform-origin:50% 50%";inner.innerHTML=bubbleSVG(v,c,SIZE,v>0);wrap.appendChild(inner);
+  if(v===2){inner.style.transform=`scale(${gapScale})`}
+  const hx=(HEAD.cx-60)/120*SIZE,hy=(HEAD.cy-60)/120*SIZE;
+  inner.animate([{opacity:0,transform:`translate(${hx*0.6}px,${hy*0.6}px) scale(.2)`},{opacity:1,transform:`translate(${hx*-0.08}px,${hy*-0.08}px) scale(${gapScale*1.08})`,offset:.55},{opacity:1,transform:`scale(${gapScale})`}],{duration:520,delay:LOCK-560+i*70,easing:SNAP,fill:"backwards"});
+  inner.animate([{transform:"scale(1)"},{transform:"scale(1.07,.94)"},{transform:"scale(1)"}],{duration:300,delay:LOCK+60+i*60,easing:"ease-out",composite:"add"});
+  if(v>0){inner.querySelectorAll(".dot").forEach((d,j)=>{d.animate([{opacity:0,transform:"translateY(0) scale(.4)"},{opacity:1,transform:"translateY(0) scale(1)",offset:.15},{opacity:1,transform:"translateY(-3px) scale(1)",offset:.3},{opacity:1,transform:"translateY(0) scale(1)",offset:.45},{opacity:1,transform:"translateY(-3px) scale(1)",offset:.6},{opacity:1,transform:"translateY(0)",offset:.8},{opacity:0,transform:"scale(.4)"}],{duration:900,delay:LOCK+180+i*90+j*80,easing:"ease-in-out",fill:"none"})})}
+  return inner});
+ CH.forEach(([sh,c],i)=>{const a0=(-135+i*90)*Math.PI/180;const sx=Math.cos(a0)*R,sy=Math.sin(a0)*R;
+  const d=put(flyL,ch(P[sh],c,S),S);
+  d.animate([{transform:`translate(${sx}px,${sy+12}px) scale(0) rotate(-25deg)`},{transform:`translate(${sx}px,${sy}px) scale(1.15) rotate(6deg)`,offset:.6},{transform:`translate(${sx}px,${sy}px) scale(1)`}],{duration:440,delay:i*80,easing:SPR,fill:"both"});
+  d.animate([{transform:"translateY(0)"},{transform:"translateY(-4px)"},{transform:"translateY(0)"}],{duration:520,delay:440+i*60,easing:"ease-in-out",composite:"add"});
+  const k=[];for(let j=0;j<=10;j++){const e=j/10,a=a0+e*1.9,r=R*(1-e*0.82);k.push({transform:`translate(${(Math.cos(a)*r).toFixed(1)}px,${(Math.sin(a)*r).toFixed(1)}px) rotate(${e*200}deg) scale(${1+e*0.25})`,offset:e})}
+  d.animate(k,{duration:FLY,delay:T+i*40,easing:IN,fill:"forwards"});
+  d.animate([{opacity:1},{opacity:0}],{duration:140,delay:T+FLY-160+i*40,fill:"forwards"})});
+ const hubR=v===0?15:14;
+ const hub=put(grp,`<svg viewBox="0 0 120 120" width="${SIZE}" height="${SIZE}" style="display:block;overflow:visible"><circle cx="60" cy="60" r="${hubR+(v>0?3.5:0)}" fill="${bg()}"/><circle cx="60" cy="60" r="${hubR}" fill="${ink()}"/></svg>`,SIZE);
+ hub.animate([{transform:"scale(0)"},{transform:"scale(1.3)",offset:.6},{transform:"scale(.95)",offset:.8},{transform:"scale(1)"}],{duration:480,delay:LOCK-120,easing:SPR,fill:"backwards"});
+ const ring=put(grp,`<div style="width:100%;height:100%;border-radius:50%;border:2px solid ${ink()}"></div>`,SIZE);ring.style.opacity=0;ring.animate([{opacity:.3,transform:"scale(.55)"},{opacity:0,transform:"scale(1.35)"}],{duration:700,delay:LOCK,easing:STD});
+ const k=SIZE/120;const EW=v===0?5:5,EH=v===0?10:10.5;const ey=v===0?60:59;
+ const eyes=(v===0?[[54,60],[66,60]]:[[55,ey],[65,ey]]).map(([x,y])=>{const e=document.createElement("div");e.style.cssText=`position:absolute;left:50%;top:42%;margin-left:${(x-60)*k-EW/2}px;margin-top:${(y-60)*k-EH/2}px;width:${EW}px;height:${EH}px;border-radius:${EW}px;background:${bg()}`;grp.appendChild(e);return e});
+ const ET=v===0?LOCK+120:LOCK+620;
+ eyes.forEach(e=>{e.animate([{transform:"scaleY(0)"},{transform:"scaleY(.12)",offset:.3},{transform:"scaleY(1.25)",offset:.75},{transform:"scaleY(1)"}],{duration:380,delay:ET,easing:SPR,fill:"backwards"});
+  e.animate([{transform:"scaleY(1)"},{transform:"scaleY(.08)"},{transform:"scaleY(1)"}],{duration:170,delay:ET+620,composite:"add"});
+  e.animate([{transform:"translateX(0)"},{transform:"translateX(-2.5px)",offset:.25},{transform:"translateX(-2.5px)",offset:.55},{transform:"translateX(2px)",offset:.78},{transform:"translateX(0)"}],{duration:900,delay:ET+900,composite:"add"})});
+ if(v>0){grp.animate([{transform:"rotate(0deg)"},{transform:"rotate(360deg)"}],{duration:24000,delay:ET+1600,iterations:Infinity,easing:"linear",composite:"add"});
+  eyes.forEach(e=>e.animate([{transform:"rotate(0deg)"},{transform:"rotate(0deg)"}],{duration:10}));
+  pieces.forEach((p,i)=>p.animate([{transform:"scale(1)"},{transform:"scale(1.06)",offset:.08},{transform:"scale(1)",offset:.16},{transform:"scale(1)"}],{duration:3200,delay:ET+1600+i*200,iterations:Infinity,easing:"ease-in-out",composite:"add"}))}
+ wordmark(s,v===0?LOCK+240:LOCK+520)}
+
+function icon(v,px,tileBg){const body=v===0?OLD:NEW;const sc=v===2?0.93:1;const hubR=v===0?15:14;
+ const parts=CH.map(([,c],i)=>`<g transform="rotate(${ROT[i]} 60 60) translate(60 60) scale(${sc}) translate(-60 -60)" fill="${c}">${body}</g>`).join("");
+ const eyeFill=tileBg;const ring=v>0?`<circle cx="60" cy="60" r="${hubR+3.5}" fill="${tileBg}"/>`:"";
+ const hubFill=tileBg==="#ffffff"?"#1d1d1f":"#f5f5f7";
+ return `<svg viewBox="2 2 116 116" width="${px}" height="${px}">${parts}${ring}<circle cx="60" cy="60" r="${hubR}" fill="${hubFill}"/><rect x="51.75" y="53.25" width="5.5" height="11.5" rx="2.75" fill="${eyeFill}"/><rect x="62.75" y="53.25" width="5.5" height="11.5" rx="2.75" fill="${eyeFill}"/></svg>`}
+icons.insertAdjacentHTML("beforeend",[1,2].map(v=>`<span style="display:flex;gap:10px;align-items:center">${v===1?"主推":"留白"}<span class="tile" style="background:#fff;border:1px solid rgba(0,0,0,.08)">${icon(v,48,"#ffffff")}</span><span class="tile" style="background:#09090c">${icon(v,48,"#09090c")}</span>${icon(v,24,"#ffffff")}${icon(v,16,"#ffffff")}</span>`).join(""));
+
+document.querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>run(+b.dataset.r));
+all.onclick=()=>{run(0);run(1);run(2)};
+mode.onclick=()=>{dark=!dark;root.classList.toggle("dark",dark);mode.textContent=dark?"亮色舞台":"暗色舞台";run(0);run(1);run(2)};
+setTimeout(()=>{run(0);run(1);run(2)},300);
+</script>
+</body>
+</html>

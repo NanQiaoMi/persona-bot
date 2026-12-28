@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>方向 A · 融合形态探索</title>
+<style>
+body{margin:0;padding:24px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;background:#f5f5f7;color:#1d1d1f}
+h1{font-size:18px;font-weight:600;margin:0 0 4px}
+p.sub{margin:0 0 16px;color:#6e6e73;font-size:13px}
+button{font:inherit;font-size:13px;padding:6px 12px;border-radius:8px;border:1px solid rgba(0,0,0,.15);background:#fff;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;max-width:1020px}
+.card{border:1px solid rgba(0,0,0,.08);border-radius:14px;overflow:hidden;background:#fff}
+.stage{position:relative;height:320px;overflow:hidden;background:#fff}
+.dark .stage{background:#09090c}
+.layer{position:absolute;inset:0}
+.abs{position:absolute;left:50%;top:42%;will-change:transform,opacity}
+.wm{position:absolute;left:0;right:0;top:76%;text-align:center;font-size:19px;font-weight:600;letter-spacing:-.01em;color:#1d1d1f}
+.dark .wm{color:#f5f5f7}
+.wm span{display:inline-block;opacity:0}
+.meta{padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid rgba(0,0,0,.06)}
+.meta b{font-size:14px}
+.meta small{display:block;font-size:12px;color:#6e6e73}
+</style>
+</head>
+<body>
+<h1>方向 A「蒸馏」· 融合后的形态</h1>
+<p class="sub">四位角色（鹿汐 / 夏柚 / 沈栀 / 陈野）用各自的形状和颜色出场，旋进中心像液体一样连在一起，最后融成一个新形态。点 ▶ 重播。</p>
+<div style="display:flex;gap:8px;max-width:1020px;justify-content:flex-end;margin:0 0 10px">
+<button id="all">全部重播</button>
+<button id="mode">暗色舞台</button>
+</div>
+<div class="grid" id="root">
+<div class="card"><div class="stage" id="s1"></div><div class="meta"><div><b>A1 · 四瓣果冻花</b><small>四个人格各占一瓣，接缝处颜色自然晕开</small></div><button data-r="1">▶</button></div></div>
+<div class="card"><div class="stage" id="s2"></div><div class="meta"><div><b>A2 · 软糖云</b><small>融成一朵胖乎乎的彩色云，左右不对称更像活物</small></div><button data-r="2">▶</button></div></div>
+<div class="card"><div class="stage" id="s3"></div><div class="meta"><div><b>A3 · 流光果冻</b><small>形态一直在缓慢变化，颜色在身体里流动</small></div><button data-r="3">▶</button></div></div>
+</div>
+<svg width="0" height="0" style="position:absolute"><defs>
+<filter id="goo" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur in="SourceGraphic" stdDeviation="7" result="b"/><feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -10"/></filter>
+</defs></svg>
+<script>
+const P={circle:"M32 6C46.36 6 58 17.64 58 32C58 46.36 46.36 58 32 58C17.64 58 6 46.36 6 32C6 17.64 17.64 6 32 6Z",cloud:"M22 14C26.5 14 30.3 16.4 32.5 19.9C34.5 18.7 36.8 18 39.3 18C46.6 18 52.5 23.7 52.8 30.9C56.4 32.9 58.8 36.7 58.8 41.1C58.8 47.6 53.5 52.8 47 52.8H19C11.8 52.8 6 47 6 39.8C6 34.4 9.3 29.8 14 27.8C13.7 26.6 13.5 25.3 13.5 24C13.5 18.5 17.3 14 22 14Z",clover:"M23 9C28.5 9 32.5 12.6 34 17.2C38.6 14.3 45 14.8 49.1 19C53.2 23.1 53.7 29.5 50.8 34.1C55.4 35.6 58.5 40 58.5 45.2C58.5 51.7 53.2 57 46.7 57C41.5 57 37.1 53.9 35.6 49.3C31 52.2 24.6 51.7 20.5 47.5C16.4 43.4 15.9 37 18.8 32.4C14.2 30.9 11 26.5 11 21.3C11 14.5 16.4 9 23 9Z",scallop:"M32 7C36.1 7 39.6 9.8 40.7 13.6C44.5 12.2 48.9 13.7 51 17.2C53.1 20.7 52.4 25.2 49.4 27.9C53.2 29.8 55.2 34.1 54.1 38.2C53 42.3 49 45 44.8 44.6C45.3 48.7 42.9 52.7 38.9 54.1C34.9 55.4 30.5 53.8 28.4 50.3C25.3 53.2 20.7 53.5 17.3 51C13.9 48.5 12.8 43.9 14.5 40.1C10.5 39.5 7.5 36.1 7.5 32C7.5 27.9 10.5 24.5 14.5 23.9C12.8 20.1 13.9 15.5 17.3 13C20.7 10.5 25.3 10.8 28.4 13.7C29.5 9.8 33 7 32 7Z",hexagon:"M28.2 8.2C30.6 6.8 33.4 6.8 35.8 8.2L51.2 17.1C53.6 18.5 55 21 55 23.7V41.3C55 44 53.6 46.5 51.2 47.9L35.8 56.8C33.4 58.2 30.6 58.2 28.2 56.8L12.8 47.9C10.4 46.5 9 44 9 41.3V23.7C9 21 10.4 18.5 12.8 17.1L28.2 8.2Z"};
+const CH=[["cloud","#12B59C"],["clover","#8B5CF6"],["scallop","#F43F9E"],["hexagon","#F97316"]];
+const SPR="cubic-bezier(0.22,1,0.36,1)",STD="cubic-bezier(0.2,0,0,1)",IN="cubic-bezier(0.5,0,0.75,0.2)";
+let dark=false;
+const ink=()=>dark?"#f5f5f7":"#1d1d1f",bg=()=>dark?"#09090c":"#ffffff";
+const svg=(path,fill,size,eyes,eyeFill)=>`<svg viewBox="0 0 64 64" width="${size}" height="${size}" style="overflow:visible;display:block"><path d="${path}" fill="${fill}"/>${eyes?`<g class="eyes" style="transform-box:fill-box;transform-origin:center"><rect x="23.5" y="24" width="5.2" height="11.5" rx="2.6" fill="${eyeFill}"/><rect x="35.3" y="24" width="5.2" height="11.5" rx="2.6" fill="${eyeFill}"/></g>`:""}</svg>`;
+function put(parent,html,size,cls="abs"){const d=document.createElement("div");d.className=cls;d.style.cssText+=`width:${size}px;height:${size}px;margin:${-size/2}px 0 0 ${-size/2}px`;d.innerHTML=html;parent.appendChild(d);return d}
+const pos=(a,r,s=1,rot=0)=>`translate(${(Math.cos(a)*r).toFixed(1)}px,${(Math.sin(a)*r).toFixed(1)}px) rotate(${rot}deg) scale(${s})`;
+function wordmark(stage,delay){const w=document.createElement("div");w.className="wm";w.innerHTML="PersonaBot".split("").map(c=>`<span>${c}</span>`).join("");stage.appendChild(w);[...w.children].forEach((s,i)=>s.animate([{opacity:0,transform:"translateY(10px)",color:CH[i%4][1]},{opacity:1,transform:"translateY(-2px)",color:CH[i%4][1],offset:.55},{opacity:1,transform:"translateY(0)"}],{duration:620,delay:delay+i*32,easing:SPR,fill:"forwards"}))}
+function face(stage,size,delay,eyeFill){const f=put(stage,`<svg viewBox="0 0 64 64" width="${size}" height="${size}" style="overflow:visible;display:block"><g class="eyes" style="transform-box:fill-box;transform-origin:center"><rect x="23.5" y="24" width="5.2" height="11.5" rx="2.6" fill="${eyeFill}"/><rect x="35.3" y="24" width="5.2" height="11.5" rx="2.6" fill="${eyeFill}"/></g></svg>`,size);const e=f.querySelector(".eyes");e.animate([{transform:"scaleY(0)",opacity:0},{transform:"scaleY(.1)",opacity:1,offset:.3},{transform:"scaleY(1.15)",offset:.75},{transform:"scaleY(1)",opacity:1}],{duration:360,delay,easing:SPR,fill:"both"});e.animate([{transform:"scaleY(1)"},{transform:"scaleY(.08)"},{transform:"scaleY(1)"}],{duration:170,delay:delay+620});e.animate([{transform:"translateX(0)"},{transform:"translateX(-2.5px)",offset:.3},{transform:"translateX(-2.5px)",offset:.6},{transform:"translateX(0)"}],{duration:520,delay:delay+900,composite:"add"});return f}
+
+function intro(stage,goo,R,S,targets,tIn){
+  return CH.map(([sh,c],i)=>{
+    const a0=(-135+i*90)*Math.PI/180;
+    const crisp=put(stage,svg(P[sh],c,S,true,"#fff"),S);
+    const soft=put(goo,svg(P[sh],c,S,false),S);soft.style.opacity=0;
+    const t=targets[i];let aT=Math.atan2(t.y,t.x);const rT=Math.hypot(t.x,t.y);while(aT<a0+1.4)aT+=Math.PI*2;
+    const popK=[{transform:pos(a0,R+10,0,-20)},{transform:pos(a0,R,1.15,6),offset:.6},{transform:pos(a0,R,1,0)}];
+    const k=[];for(let j=0;j<=10;j++){const e=j/10;k.push({transform:pos(a0+(aT-a0)*e,R+(rT-R)*e,1+(t.s-1)*e,140*e),offset:e})}
+    [crisp,soft].forEach(d=>{d.animate(popK,{duration:440,delay:i*80,easing:SPR,fill:"both"});d.animate([{transform:"translateY(0)"},{transform:"translateY(-4px)"},{transform:"translateY(0)"}],{duration:520,delay:440+i*60,easing:"ease-in-out",composite:"add"});d.animate(k,{duration:660,delay:tIn,easing:IN,fill:"forwards"})});
+    crisp.animate([{opacity:1},{opacity:0}],{duration:240,delay:tIn+220,fill:"forwards"});
+    soft.animate([{opacity:0},{opacity:1}],{duration:240,delay:tIn+180,fill:"forwards"});
+    return {d:soft,a:aT,r:rT,s:t.s,rot:140};
+  });
+}
+function settle(group,t){group.animate([{transform:"scale(1)"},{transform:"scale(1.12,.88)",offset:.18},{transform:"scale(.93,1.07)",offset:.4},{transform:"scale(1.04,.97)",offset:.62},{transform:"scale(.99,1.01)",offset:.82},{transform:"scale(1)"}],{duration:780,delay:t,easing:"ease-out"})}
+function breathe(lobes,t,amp=3){lobes.forEach((l,i)=>{l.d.animate([{transform:pos(l.a,l.r,l.s,l.rot)},{transform:pos(l.a,l.r+amp,l.s*1.05,l.rot)},{transform:pos(l.a,l.r,l.s,l.rot)}],{duration:1800,delay:t+i*240,iterations:Infinity,easing:"ease-in-out"})})}
+function scene(s){s.innerHTML="";const grp=document.createElement("div");grp.className="layer";s.appendChild(grp);const goo=document.createElement("div");goo.className="layer";goo.style.filter="url(#goo)";grp.appendChild(goo);return {grp,goo}}
+const T=560;
+
+function F1(){const s=s1,{grp,goo}=scene(s);
+const ring=[-135,-45,45,135].map(a=>({x:Math.cos(a*Math.PI/180)*19,y:Math.sin(a*Math.PI/180)*19,s:1.32}));
+const lobes=intro(grp,goo,76,36,ring,T);settle(grp,T+620);breathe(lobes,T+1400);
+face(grp,84,T+780,"#fff");wordmark(s,T+900)}
+
+function F2(){const s=s2,{grp,goo}=scene(s);
+const bean=[{x:-27,y:5,s:1.25},{x:-7,y:-5,s:1.6},{x:16,y:-3,s:1.42},{x:30,y:9,s:1.1}];
+const lobes=intro(grp,goo,76,36,bean,T);settle(grp,T+620);breathe(lobes,T+1400,2);
+const f=face(grp,84,T+780,"#fff");f.style.marginTop="-44px";wordmark(s,T+900)}
+
+function F3(){const s=s3,{grp,goo}=scene(s);
+const ring=[-90,0,90,180].map(a=>({x:Math.cos(a*Math.PI/180)*20,y:Math.sin(a*Math.PI/180)*20,s:1.4}));
+const lobes=intro(grp,goo,76,36,ring,T);settle(grp,T+620);
+lobes.forEach((l,i)=>{const k=[];for(let j=0;j<=12;j++){const e=j/12,a=l.a+e*Math.PI*2,r=l.r+Math.sin(e*Math.PI*4+i)*7;k.push({transform:pos(a,r,l.s*(1+0.08*Math.sin(e*Math.PI*2+i*1.6)),l.rot+e*360),offset:e})}l.d.animate(k,{duration:7000,delay:T+700,iterations:Infinity,easing:"linear"})});
+face(grp,84,T+780,"#fff");wordmark(s,T+900)}
+
+const F={1:F1,2:F2,3:F3};
+document.querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>F[b.dataset.r]());
+all.onclick=()=>{F1();F2();F3()};
+mode.onclick=()=>{dark=!dark;root.classList.toggle("dark",dark);mode.textContent=dark?"亮色舞台":"暗色舞台";F1();F2();F3()};
+setTimeout(()=>{F1();F2();F3()},300);
+</script>
+</body>
+</html>
