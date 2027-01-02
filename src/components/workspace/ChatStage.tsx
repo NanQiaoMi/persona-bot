@@ -212,10 +212,7 @@ export default function ChatStage({
     () => (cannotRedo ? null : regenerableReplyId(messages)),
     [cannotRedo, messages]
   );
-  const editableId = useMemo(
-    () => (cannotRedo || sendPending ? null : editableUserId(messages)),
-    [cannotRedo, messages, sendPending]
-  );
+  const editableId = useMemo(() => editableUserId(messages), [messages]);
 
   useEffect(() => {
     return () => {
@@ -789,6 +786,7 @@ export default function ChatStage({
                 activeMode={activeMode}
                 onRegenerate={stableRegenerate}
                 editableId={editableId}
+                canResend={!cannotRedo && !sendPending}
                 onEditResend={stableEditResend}
                 onToggleFavorite={stableToggleFavorite}
                 setLightboxMedia={setLightboxMedia}

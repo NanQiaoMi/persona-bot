@@ -2,6 +2,7 @@ import { stopReading, unlockSpeech } from "@/lib/ui/read-aloud";
 import type { ConversationMessage, MessageQuote, PersonaMode } from "@/lib/storage/types";
 import { channelKey, fetchChannelMessages, requestStopTurn } from "@/lib/chat/switch-sync";
 import { isReplyToYou } from "@/lib/chat/last-turn";
+import { writeEditDraft } from "@/lib/chat/edit-draft";
 import { showToast } from "@/lib/ui/feedback";
 import { useEffect } from "react";
 import type { ChatChannel } from "./useChatChannel";
@@ -263,6 +264,7 @@ export function useSendMessage(
       const data = await res.json();
       if (!data?.success) throw new Error("clear failed");
       delete pendingLocalMsgsByChannelRef.current[key];
+      writeEditDraft(key, null);
       if (isViewing(key)) {
         setOlderMessages(null);
         setMessages([]);
