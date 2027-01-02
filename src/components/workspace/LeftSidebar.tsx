@@ -158,25 +158,28 @@ function LeftSidebar({
     }
   };
 
+  const checkGateway = useCallback(async () => {
+    try {
+      const res = await fetch("/api/settings", { cache: "no-store" });
+      const data = await res.json();
+      const url = data?.settings?.llmBaseUrl;
+      if (url) setGatewayStatus((await testGateway(url)).status);
+    } catch {
+      // 测不了就保持原来的状态
+    }
+  }, []);
   // 打开工作台时测一次网关，入口按钮上的小圆点显示连没连上
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await fetch("/api/settings", { cache: "no-store" });
-        const data = await res.json();
-        const url = data?.settings?.llmBaseUrl;
-        if (!url || cancelled) return;
-        const r = await testGateway(url);
-        if (!cancelled) setGatewayStatus(r.status);
-      } catch {
-        // 测不了就保持「未检测」
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    queueMicrotask(() => void checkGateway());
+  }, [checkGateway]);
+  // 连不上时，你去开好网关再回到页面会重测，不用刷新
+  const gatewayOffline = gatewayStatus === "offline";
+  useEffect(() => {
+    if (!gatewayOffline) return;
+    const onBack = () => void checkGateway();
+    window.addEventListener("focus", onBack);
+    return () => window.removeEventListener("focus", onBack);
+  }, [gatewayOffline, checkGateway]);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
