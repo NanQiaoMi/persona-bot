@@ -27,9 +27,14 @@ import QuoteLine from "./QuoteLine";
 import RegeneratePanel from "./RegeneratePanel";
 import EditMessagePanel from "./EditMessagePanel";
 import { lastTurnHasFavorite } from "@/lib/chat/last-turn";
+import { readEditDrafts, writeEditDraft } from "@/lib/chat/edit-draft";
+import { channelKey } from "@/lib/chat/switch-sync";
 import { GrokMessageBody, formatSmartImTimestamp } from "./chat-message-body";
 import { buildMessageTimeline } from "@/lib/chat/message-timeline";
 import { AI_BUBBLE_SURFACE, CHAT_SYSTEM_ROW_SPACING } from "./chat-styles";
+
+/** draft：上次没改完、没发成功的那一版，刚点开时没有 */
+type EditingState = { at: string; draft: string | null; open: boolean };
 
 export interface LightboxMedia {
   url: string;
@@ -52,8 +57,10 @@ interface ChatMessageListProps {
   regenerableId: string | null;
   activeMode: PersonaMode;
   onRegenerate: (mode: PersonaMode) => void;
-  /** 可以改了重发的那句；群聊里、正在回复时为空 */
+  /** 可以改了重发的那句 */
   editableId: string | null;
+  /** 正在回复时先不能重发；已经打开的编辑框不收起来 */
+  canResend: boolean;
   /** 返回 false 表示没换成 */
   onEditResend: (messageId: string, text: string) => Promise<boolean>;
   onToggleFavorite: (msg: ConversationMessage) => void;
@@ -81,6 +88,7 @@ function ChatMessageList({
   activeMode,
   onRegenerate,
   editableId,
+  canResend,
   onEditResend,
   onToggleFavorite,
   setLightboxMedia,
@@ -91,7 +99,16 @@ function ChatMessageList({
   const [openActionsKey, setOpenActionsKey] = useState<string | null>(null);
   const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
   // 正在改的那句；没重发成功时按原话的时间认回来（id 可能换成了服务端的），接着改
-  const [editing, setEditing] = useState<{ at: string; draft: string; open: boolean } | null>(null);
+  // 每个聊天各记各的，上次没改完的从本机接着来
+  const editChannel = channelKey({ slug: persona.slug, groupId: activeGroup?.id });
+  const [edits, setEdits] = useState<Record<string, EditingState | null>>(() =>
+    Object.fromEntries(Object.entries(readEditDrafts()).map(([key, d]) => [key, { at: d.at, draft: d.text, open: true }]))
+  );
+  const editing = edits[editChannel] ?? null;
+  const setEditing = (next: EditingState | null) => {
+    setEdits((prev) => ({ ...prev, [editChannel]: next }));
+    if (!next) writeEditDraft(editChannel, null);
+  };
   // 聊天气泡右键 / 悬停纠偏「不像 TA」
   const [correctingIdx, setCorrectingIdx] = useState<number | null>(null);
   const [correctionDraft, setCorrectionDraft] = useState("");
@@ -104,11 +121,12 @@ function ChatMessageList({
       if (e.key !== "Escape") return;
       setCorrectingIdx(null);
       setRegeneratingId(null);
-      setEditing(null);
+      setEdits((prev) => ({ ...prev, [editChannel]: null }));
+      writeEditDraft(editChannel, null);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [panelOpen]);
+  }, [panelOpen, editChannel]);
 
   const toggleActions = (e: MouseEvent<HTMLElement>, key: string) => {
     if (!tapRevealsActions(e)) return;
@@ -131,7 +149,10 @@ function ChatMessageList({
     setEditing(attempt);
     const applied = await onEditResend(msg.id, text);
     // 期间又点开了别的就不打扰
-    setEditing((prev) => (prev === attempt ? (applied ? null : { ...attempt, open: true }) : prev));
+    setEdits((prev) =>
+      prev[editChannel] === attempt ? { ...prev, [editChannel]: applied ? null : { ...attempt, open: true } } : prev
+    );
+    if (applied && readEditDrafts()[editChannel]?.at === attempt.at) writeEditDraft(editChannel, null);
   };
 
   const submitCorrection = async (msgIdx: number, reason: string) => {
@@ -176,6 +197,15 @@ function ChatMessageList({
       }),
     [messages, activeGroup, newMessagesFromId]
   );
+  // 你说的话按发送时间认：id 从临时的换成服务端的时不重建这一行，正在改的字和光标都留着
+  const userRowKeys = useMemo(() => {
+    const seen = new Set<string>();
+    return messages.map((m) => {
+      if (m.role !== "user" || !m.timestamp || seen.has(m.timestamp)) return null;
+      seen.add(m.timestamp);
+      return `u-${m.timestamp}`;
+    });
+  }, [messages]);
 
   return (
     <>
@@ -275,7 +305,7 @@ function ChatMessageList({
                   const canEdit = msg.id === editableId;
                   const editOpen = canEdit && Boolean(editing?.open) && editing?.at === msg.timestamp;
                   return (
-                    <Fragment key={msg.id || `${msg.timestamp}-${idx}`}>
+                    <Fragment key={userRowKeys[idx] || msg.id || `${msg.timestamp}-${idx}`}>
                       {timeDividerNode}
                       {newDividerNode}
                       <div
@@ -312,11 +342,11 @@ function ChatMessageList({
                               open={editOpen || openActionsKey === userMsgKey}
                               onQuote={() => quote(msg)}
                               onEdit={
-                                canEdit
+                                canEdit && (canResend || editOpen)
                                   ? () => {
                                       setCorrectingIdx(null);
                                       setRegeneratingId(null);
-                                      setEditing(editOpen ? null : { at: msg.timestamp, draft: msg.content, open: true });
+                                      setEditing(editOpen ? null : { at: msg.timestamp, draft: null, open: true });
                                     }
                                   : undefined
                               }
@@ -334,7 +364,14 @@ function ChatMessageList({
                         </div>
                         {editOpen && editing && (
                           <EditMessagePanel
-                            initialText={editing.draft}
+                            savedText={() => {
+                              const saved = readEditDrafts()[editChannel];
+                              return saved?.at === msg.timestamp ? saved.text : editing.draft;
+                            }}
+                            onTextChange={(text) =>
+                              writeEditDraft(editChannel, text === msg.content ? null : { at: msg.timestamp, text })
+                            }
+                            canResend={canResend}
                             original={msg.content}
                             losesFavorite={lastTurnHasFavorite(messages)}
                             onSubmit={(text) => void submitEdit(msg, text)}

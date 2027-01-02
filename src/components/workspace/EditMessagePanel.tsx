@@ -4,22 +4,28 @@ import { useState } from "react";
 
 /** 改你说的最后一句，再发一次 */
 export default function EditMessagePanel({
-  initialText,
+  savedText,
+  onTextChange,
   original,
   losesFavorite,
+  canResend,
   onSubmit,
   onClose,
 }: {
-  /** 上次没发成功时，接着改那一版 */
-  initialText: string;
+  /** 上次没改完、没发成功时，接着改那一版；没有就从原话改起 */
+  savedText: () => string | null;
+  onTextChange: (text: string) => void;
   original: string;
   /** 这一轮里有收藏过的回复，会一起被换掉 */
   losesFavorite: boolean;
+  /** TA 正在说话时先不能发，字可以接着改 */
+  canResend: boolean;
   onSubmit: (text: string) => void;
   onClose: () => void;
 }) {
-  const [text, setText] = useState(initialText);
-  const ready = Boolean(text.trim()) && text.trim() !== original.trim();
+  const [saved] = useState(savedText);
+  const [text, setText] = useState(saved ?? original);
+  const ready = canResend && Boolean(text.trim()) && text.trim() !== original.trim();
   const submit = () => {
     if (ready) onSubmit(text.trim());
   };
@@ -30,12 +36,16 @@ export default function EditMessagePanel({
       className="mt-2 w-full max-w-[460px] rounded-[16px] border border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-[0_6px_24px_-4px_rgba(0,0,0,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_12px_32px_-4px_rgba(0,0,0,0.45)] p-3 space-y-2.5 animate-fade-in"
     >
       <textarea
-        autoFocus
+        // 接着上次改的不抢光标：会打断打开聊天时滚到底，反而看不到这个框
+        autoFocus={saved === null}
         value={text}
         rows={Math.min(8, Math.max(2, text.split("\n").length))}
         aria-label="修改这句话"
         onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          onTextChange(e.target.value);
+        }}
         onKeyDown={(e) => {
           if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
           e.preventDefault();
@@ -45,7 +55,9 @@ export default function EditMessagePanel({
       />
       <div className="flex items-center gap-2">
         <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-[var(--text-muted)]">
-          新回复出来后，才换掉原话和旧回复{losesFavorite ? "，包括你收藏的那条回复" : ""}
+          {canResend
+            ? `新回复出来后，才换掉原话和旧回复${losesFavorite ? "，包括你收藏的那条回复" : ""}`
+            : "等这轮说完就能重发，可以先接着改"}
         </p>
         <button
           type="button"
