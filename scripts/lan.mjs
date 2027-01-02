@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { lanHosts } from './lan-hosts.mjs';
 
 const MIN_LENGTH = 6;
 const [mode, ...extraArgs] = process.argv.slice(2);
@@ -44,12 +45,7 @@ if (code.length < MIN_LENGTH) {
   process.exit(1);
 }
 
-// 跳过 VPN / 虚拟机网卡，那些地址手机打不开
-const hosts = Object.entries(os.networkInterfaces())
-  .filter(([name]) => !/^(utun|tun|tap|wg|ppp|docker|br-|veth|vmnet|vboxnet|bridge)/i.test(name))
-  .flatMap(([, list]) => list)
-  .filter((n) => n && n.family === 'IPv4' && !n.internal && !n.address.startsWith('169.254.'))
-  .map((n) => n.address);
+const hosts = lanHosts(os.networkInterfaces());
 
 const portFlag = extraArgs.findIndex((a) => a === '-p' || a === '--port');
 const port = (portFlag >= 0 && extraArgs[portFlag + 1]) || process.env.PORT || '3000';

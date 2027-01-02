@@ -13,10 +13,10 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "eval:persona": "PERSONA_EVAL_REPORT=1 vitest run tests/persona-eval.test.ts",
-    "eval:persona:live": "npx tsx eval/persona-live-eval.ts",
-    "eval:checkup": "npx tsx eval/live-checkup.ts",
-    "eval:distill": "npx tsx eval/distill-fidelity.ts",
+    "eval:persona": "vitest run tests/persona-eval.test.ts",
+    "eval:persona:live": "vite-node -c eval/vite-node.config.ts eval/persona-live-eval.ts",
+    "eval:checkup": "vite-node -c eval/vite-node.config.ts eval/live-checkup.ts",
+    "eval:distill": "vite-node -c eval/vite-node.config.ts eval/distill-fidelity.ts",
     "docker:prod": "docker compose up -d",
     "docker:stop": "docker compose down",
     "test:e2e": "playwright test"
@@ -37,6 +37,7 @@
     "eslint-config-next": "16.5.3",
     "tailwindcss": "^4",
     "typescript": "^5",
+    "vite-node": "^3.2.4",
     "vitest": "^3.0.0"
   }
 }

@@ -1,0 +1,2 @@
+# 所有系统都用 LF：Windows 的 Git 默认会换成 CRLF，带 #! 的脚本会因此加载失败
+* text=auto eol=lf

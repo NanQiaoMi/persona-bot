@@ -227,7 +227,8 @@ async function main() {
   }
 }
 
-main().catch((err) => {
+// 要等它跑完：vite-node 执行完文件就会关掉模块加载
+await main().catch((err) => {
   console.error('Live persona eval failed:', err);
   process.exitCode = 1;
 });
